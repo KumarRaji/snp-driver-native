@@ -2,19 +2,91 @@
 import { API_BASE_URL } from './config';
 
 export const driverLogin = async (phone: string, password: string) => {
-  const response = await fetch(
-    `${API_BASE_URL}/api/driver/auth/login`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify({ phone, password }),
-    }
-  );
+  const url = `${API_BASE_URL}/api/driver/auth/login`;
+  const requestBody = { phone, password };
+  
+  console.log('Login URL:', url);
+  console.log('Login Request Body:', requestBody);
+  
+  try {
+    const response = await fetch(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify(requestBody),
+      }
+    );
 
-  return response.json();
+    console.log('Login Status:', response.status);
+    console.log('Login Content-Type:', response.headers.get('content-type'));
+    
+    const text = await response.text();
+    console.log('Login Raw Response:', text.substring(0, 500));
+    
+    // Check if it's HTML
+    const isHtml = text && text.trim().startsWith('<');
+    console.log('Is HTML response:', isHtml);
+    
+    if (isHtml) {
+      console.log('Server returned HTML error page');
+      if (text.includes('404') || text.includes('Not Found')) {
+        return {
+          error: true,
+          message: 'Login endpoint not found (404). Please check API configuration.',
+          status: response.status,
+          ok: response.ok
+        };
+      } else if (text.includes('500') || text.includes('Internal Server Error')) {
+        return {
+          error: true,
+          message: 'Server error (500). Please try again later.',
+          status: response.status,
+          ok: response.ok
+        };
+      } else {
+        return {
+          error: true,
+          message: 'Server returned HTML instead of JSON.',
+          status: response.status,
+          ok: response.ok,
+          rawResponse: text.substring(0, 200)
+        };
+      }
+    }
+    
+    // Try to parse JSON
+    try {
+      const data = JSON.parse(text);
+      console.log('Login Parsed JSON:', data);
+      
+      return { 
+        ...data, 
+        status: response.status, 
+        ok: response.ok 
+      };
+    } catch (parseError) {
+      console.error('Login JSON parse error:', parseError);
+      return {
+        error: true,
+        message: 'Server returned non-JSON response',
+        rawResponse: text.substring(0, 200),
+        status: response.status,
+        ok: response.ok
+      };
+    }
+  } catch (fetchError: any) {
+    console.error('Login Fetch error:', fetchError);
+    return {
+      error: true,
+      message: fetchError.message || 'Network error',
+      status: 0,
+      ok: false
+    };
+  }
 };
 
 export const sendOTP = async (phone: string) => {
@@ -31,128 +103,162 @@ export const sendOTP = async (phone: string) => {
     };
   }
 
-  // Try different endpoints based on the API documentation and common patterns
-  const endpointsToTry = [
-    // Try reset-password endpoint (from API documentation)
-    { endpoint: `${API_BASE_URL}/api/driver/auth/reset-password`, body: { phone: cleanPhone } },
-    
-    // Maybe it needs password parameter even for OTP sending
-    { endpoint: `${API_BASE_URL}/api/driver/auth/reset-password`, body: { phone: cleanPhone, password: 'temp' } },
-    
-    // Try without /api prefix
-    { endpoint: `${API_BASE_URL}/driver/auth/reset-password`, body: { phone: cleanPhone } },
-    
-    // Try different HTTP method (GET instead of POST)
-    { endpoint: `${API_BASE_URL}/api/driver/auth/send-otp/${cleanPhone}`, body: null, method: 'GET' },
-    
-    // Try common forgot password patterns
-    { endpoint: `${API_BASE_URL}/api/auth/forgot-password`, body: { phone: cleanPhone } },
-    { endpoint: `${API_BASE_URL}/api/driver/forgot-password`, body: { phone: cleanPhone } },
-  ];
+  // Use the correct endpoint from web app
+  const endpoint = `${API_BASE_URL}/api/auth/send-otp`;
+  const requestBody = { phone: cleanPhone };
   
-  for (const attempt of endpointsToTry) {
-    const { endpoint, body, method = 'POST' } = attempt;
-    console.log(`\nTrying endpoint: ${endpoint}`);
-    console.log(`Method: ${method}, Body:`, body);
-    
-    try {
-      const options: any = {
-        method,
+  console.log(`Sending OTP to endpoint: ${endpoint}`);
+  console.log(`Request body:`, requestBody);
+  
+  try {
+    const response = await fetch(
+      endpoint,
+      {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           accept: 'application/json',
         },
-      };
-      
-      if (body && method === 'POST') {
-        options.body = JSON.stringify(body);
+        body: JSON.stringify(requestBody),
       }
-      
-      const response = await fetch(endpoint, options);
+    );
 
-      const text = await response.text();
-      console.log(`Response Status:`, response.status);
-      console.log(`Response length:`, text?.length || 0);
-      
-      // Check if it's HTML
-      const isHtml = text && text.trim().startsWith('<');
-      console.log(`Is HTML response:`, isHtml);
-      
-      if (isHtml && text) {
-        console.log(`HTML Preview (first 300 chars):`, text.substring(0, 300));
-        
-        // If it's HTML and not 200, try next endpoint
-        if (!response.ok) {
-          console.log(`Endpoint returned ${response.status} with HTML, trying next...`);
-          continue;
-        }
-      }
-      
-      // Try to parse JSON
-      try {
-        const data = JSON.parse(text);
-        console.log(`✅ Success! Endpoint ${endpoint} returned valid JSON:`);
-        console.log(data);
-        
-        return { 
-          ...data, 
-          status: response.status, 
-          ok: response.ok,
-          endpointUsed: endpoint,
-          body: body
-        };
-      } catch (parseError) {
-        console.error(`JSON parse error:`, parseError);
-        
-        // Check if response contains success indicators even if not JSON
-        if (text && (text.toLowerCase().includes('success') || text.toLowerCase().includes('otp') || text.toLowerCase().includes('sent'))) {
-          console.log(`✅ Success indicators found in response`);
-          return {
-            success: true,
-            message: 'OTP sent successfully',
-            rawResponse: text.substring(0, 200),
-            status: response.status,
-            ok: response.ok,
-            endpointUsed: endpoint,
-            body: body,
-            isHtml: false
-          };
-        }
-        
-        // If response is OK but not JSON, it might still be success
-        if (response.ok) {
-          console.log(`✅ Response OK (${response.status}) but not JSON, assuming success`);
-          return {
-            success: true,
-            message: 'Request successful',
-            rawResponse: text.substring(0, 200),
-            status: response.status,
-            ok: response.ok,
-            endpointUsed: endpoint,
-            body: body,
-            isHtml: isHtml
-          };
-        }
-        
-        // Not success, try next endpoint
-        console.log(`Endpoint failed, trying next...`);
-        continue;
-      }
-    } catch (fetchError: any) {
-      console.error(`Fetch error:`, fetchError);
-      console.log(`Trying next endpoint...`);
-      continue;
+    const text = await response.text();
+    console.log(`Response Status:`, response.status);
+    console.log(`Response:`, text);
+    
+    try {
+      const data = JSON.parse(text);
+      return { 
+        ...data, 
+        status: response.status, 
+        ok: response.ok,
+        endpointUsed: endpoint
+      };
+    } catch (parseError) {
+      console.error(`JSON parse error:`, parseError);
+      return {
+        error: true,
+        message: 'Server returned non-JSON response',
+        rawResponse: text.substring(0, 200),
+        status: response.status,
+        ok: response.ok,
+        endpointUsed: endpoint
+      };
     }
+  } catch (fetchError: any) {
+    console.error(`Fetch error:`, fetchError);
+    return {
+      error: true,
+      message: fetchError.message || 'Network error',
+      status: 0,
+      ok: false,
+      endpointUsed: endpoint
+    };
   }
+};
+
+export const resetPassword = async (phone: string, password: string) => {
+  const url = `${API_BASE_URL}/api/driver/auth/reset-password`;
+  const requestBody = { phone, password };
   
-  // All endpoints failed
-  console.error('❌ All endpoint attempts failed');
-  return {
-    error: true,
-    message: 'Could not find forgot password endpoint. Please check if this feature is enabled on the server.',
-    status: 0,
-    ok: false,
-    endpointUsed: 'all_failed',
-    body: 'none'
-  };
+  console.log('Reset Password URL:', url);
+  console.log('Request Body:', requestBody);
+  
+  try {
+    const response = await fetch(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify(requestBody),
+      }
+    );
+
+    console.log('Status:', response.status);
+    console.log('Content-Type:', response.headers.get('content-type'));
+    
+    const text = await response.text();
+    console.log('Raw Response:', text);
+    
+    let data;
+    try {
+      data = JSON.parse(text);
+      console.log('Parsed JSON:', data);
+      
+      return { 
+        ...data, 
+        status: response.status, 
+        ok: response.ok 
+      };
+    } catch (parseError) {
+      console.error('JSON parse error:', parseError);
+      console.log('Non JSON Response:', text);
+      
+      return {
+        ok: false,
+        status: response.status,
+        message: text,
+        error: true,
+        rawResponse: text.substring(0, 200)
+      };
+    }
+  } catch (fetchError: any) {
+    console.error('Fetch error:', fetchError);
+    return {
+      error: true,
+      message: fetchError.message || 'Network error',
+      status: 0,
+      ok: false
+    };
+  }
+};
+
+export const verifyOTPOnly = async (phone: string, otp: string) => {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/api/auth/verify-otp-only`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({ phone, otp }),
+      }
+    );
+
+    const text = await response.text();
+    console.log('verifyOTPOnly - Status:', response.status);
+    console.log('verifyOTPOnly - Response:', text);
+
+    try {
+      const data = JSON.parse(text);
+      return { 
+        ...data, 
+        status: response.status, 
+        ok: response.ok 
+      };
+    } catch (parseError) {
+      console.error('verifyOTPOnly - JSON parse error:', parseError);
+      return {
+        error: true,
+        message: 'Server returned non-JSON response',
+        rawResponse: text.substring(0, 200),
+        status: response.status,
+        ok: response.ok
+      };
+    }
+  } catch (fetchError: any) {
+    console.error('verifyOTPOnly - Fetch error:', fetchError);
+    return {
+      error: true,
+      message: fetchError.message || 'Network error',
+      status: 0,
+      ok: false
+    };
+  }
 };

@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
-import { API_BASE_URL } from '../api/config';
+import { driverLogin } from '../api/auth';
 import CustomAlert from '../components/CustomAlert';
 import { Feather } from '@expo/vector-icons';
 import { resetLogoutFlag } from '../api/driverApi';
@@ -40,46 +40,16 @@ const LoginScreen = () => {
         setLoading(true);
 
         try {
-            const response = await fetch(
-                'https://drivemate.api.luisant.cloud/api/driver/auth/login',
-                {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        accept: 'application/json',
-                    },
-                    body: JSON.stringify({
-                        phone,
-                        password,
-                    }),
-                }
-            );
-
-            const text = await response.text();
-            let data: any = null;
-
-            try {
-                data = JSON.parse(text);
-            } catch {
-                console.error('Login API Non-JSON response:', text);
-                throw new Error('Server not responding. Please try again later.');
-            }
-
-            if (response.ok) {
+            const data = await driverLogin(phone, password);
+            
+            if (data.token) {
                 // Save token and wait for it to complete
-                if (data.token) {
-                    try {
-                        await AsyncStorage.setItem('auth-token', data.token);
-                        console.log('Token saved successfully');
-                    } catch (storageError) {
-                        console.error('ASYNC STORAGE ERROR:', storageError);
-                        showModal('Error', 'Failed to save authentication token.');
-                        setLoading(false);
-                        return;
-                    }
-                } else {
-                    console.error('No token in login response');
-                    showModal('Error', 'Invalid server response. Please try again.');
+                try {
+                    await AsyncStorage.setItem('auth-token', data.token);
+                    console.log('Token saved successfully');
+                } catch (storageError) {
+                    console.error('ASYNC STORAGE ERROR:', storageError);
+                    showModal('Error', 'Failed to save authentication token.');
                     setLoading(false);
                     return;
                 }
@@ -88,10 +58,20 @@ const LoginScreen = () => {
                 resetLogoutFlag();
                 navigation.replace('DriverTabs');
             } else {
+                console.log('Login error response:', data);
                 let errorMessage = data.message || data.error || 'Invalid credentials';
-
+                
+                // Provide more specific error messages
+                if (errorMessage.toLowerCase().includes('invalid credentials') || errorMessage.toLowerCase().includes('incorrect password')) {
+                  errorMessage = 'Invalid phone number or password. Please try again.';
+                } else if (errorMessage.toLowerCase().includes('account not found') || errorMessage.toLowerCase().includes('user not found')) {
+                  errorMessage = 'Account not found. Please check your phone number.';
+                } else if (errorMessage.toLowerCase().includes('inactive') || errorMessage.toLowerCase().includes('deactivated')) {
+                  errorMessage = 'Your account is deactivated. Please contact support.';
+                }
+                
                 // Hide internal database/server errors from the user
-                if (errorMessage.toLowerCase().includes('prisma') || response.status >= 500) {
+                if (errorMessage.toLowerCase().includes('prisma') || data.status >= 500) {
                     errorMessage = 'An unexpected server error occurred. Please try again later.';
                 }
 

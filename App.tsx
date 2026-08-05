@@ -12,6 +12,8 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import EditProfileScreen from './src/screens/EditProfileScreen';
 import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
+import VerifyOTPScreen from './src/screens/VerifyOTPScreen';
+import ResetPasswordScreen from './src/screens/ResetPasswordScreen';
 import DriverTabs from './src/navigation/DriverTabs';
 
 
@@ -55,6 +57,8 @@ export default function App() {
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+        <Stack.Screen name="VerifyOTP" component={VerifyOTPScreen} />
+        <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
         <Stack.Screen name="DriverTabs" component={DriverTabs} />
       </Stack.Navigator>
     </NavigationContainer>
