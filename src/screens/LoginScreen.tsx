@@ -139,7 +139,21 @@ const LoginScreen = () => {
                         onChangeText={setPhone}
                     />
 
-                    <Text style={styles.label}>PASSWORD</Text>
+                    {/* Password label + Forgot Password */}
+                    <View style={styles.passwordLabelRow}>
+                        <Text style={styles.passwordLabel}>PASSWORD</Text>
+
+                        <TouchableOpacity
+                            onPress={() => navigation.navigate('ForgotPassword')}
+                            activeOpacity={0.7}
+                        >
+                            <Text style={styles.forgotPassword}>
+                                Forgot password?
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Password Input */}
                     <View style={styles.passwordWrapper}>
                         <TextInput
                             style={styles.passwordInput}
@@ -149,9 +163,17 @@ const LoginScreen = () => {
                             value={password}
                             onChangeText={setPassword}
                         />
+
                         {password.length > 0 && (
-                            <TouchableOpacity onPress={() => setShowPassword(p => !p)} style={styles.eyeButton}>
-                                <Feather name={showPassword ? 'eye' : 'eye-off'} size={20} color="#C0C0C0" />
+                            <TouchableOpacity
+                                onPress={() => setShowPassword(p => !p)}
+                                style={styles.eyeButton}
+                            >
+                                <Feather
+                                    name={showPassword ? 'eye' : 'eye-off'}
+                                    size={20}
+                                    color="#C0C0C0"
+                                />
                             </TouchableOpacity>
                         )}
                     </View>
@@ -220,6 +242,22 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         color: '#888',
         marginTop: 10,
+    },
+    passwordLabelRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginTop: 10,
+    },
+    passwordLabel: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: '#888',
+    },
+    forgotPassword: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: '#000',
     },
     input: {
         backgroundColor: '#f1f1f1',

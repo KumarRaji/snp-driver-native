@@ -11,6 +11,7 @@ import HomeScreen from './src/screens/HomeScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import EditProfileScreen from './src/screens/EditProfileScreen';
+import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
 import DriverTabs from './src/navigation/DriverTabs';
 
 
@@ -53,6 +54,7 @@ export default function App() {
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         <Stack.Screen name="DriverTabs" component={DriverTabs} />
       </Stack.Navigator>
     </NavigationContainer>
