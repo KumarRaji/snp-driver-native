@@ -143,9 +143,6 @@ const RegisterScreen = () => {
 
     const sendOTP = async (): Promise<boolean> => {
         try {
-            console.log('[sendOTP] Sending OTP to:', form.phone);
-            console.log('[sendOTP] URL:', `${API_BASE_URL}/api/auth/send-otp`);
-
             const response = await fetch(`${API_BASE_URL}/api/auth/send-otp`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -153,8 +150,6 @@ const RegisterScreen = () => {
             });
 
             const text = await response.text();
-            console.log('[sendOTP] Status:', response.status);
-            console.log('[sendOTP] Response:', text);
 
             const data = JSON.parse(text);
 
@@ -164,8 +159,7 @@ const RegisterScreen = () => {
                 showModal('Error', data.message || `Failed to send OTP (${response.status})`);
                 return false;
             }
-        } catch (error) {
-            console.log('[sendOTP] Error:', error);
+        } catch {
             showModal('Error', 'Unable to send OTP');
             return false;
         }
@@ -193,8 +187,7 @@ const RegisterScreen = () => {
 
             setUploadedUrls(uploadedDocumentUrls);
             setStep(4);
-        } catch (error) {
-            console.error('Upload Error:', error);
+        } catch {
             showModal('Error', 'Document upload failed');
         } finally {
             setLoading(false);
@@ -203,9 +196,6 @@ const RegisterScreen = () => {
 
     const verifyOTP = async () => {
         try {
-            console.log('[verifyOTP] Verifying OTP for:', form.phone, '| OTP:', form.otp);
-            console.log('[verifyOTP] URL:', `${API_BASE_URL}/api/auth/verify-otp-only`);
-
             const response = await fetch(`${API_BASE_URL}/api/auth/verify-otp-only`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -213,8 +203,6 @@ const RegisterScreen = () => {
             });
 
             const text = await response.text();
-            console.log('[verifyOTP] Status:', response.status);
-            console.log('[verifyOTP] Response:', text);
 
             const data = JSON.parse(text);
 
@@ -224,8 +212,7 @@ const RegisterScreen = () => {
             } else {
                 showModal('Error', data.message || `Invalid OTP (${response.status})`);
             }
-        } catch (error) {
-            console.log('[verifyOTP] Error:', error);
+        } catch {
             showModal('Error', 'OTP Verification Failed');
         }
     };
@@ -258,8 +245,6 @@ const RegisterScreen = () => {
                 policeVerificationPhoto: urls.policeVerificationPhoto || '',
                 policeVerificationExpiryDate: form.policeVerificationExpiryDate,
             };
-            console.log('[driverRegister] URL:', `${API_BASE_URL}/api/driver/auth/register`);
-            console.log('[driverRegister] Payload:', JSON.stringify(registerPayload, null, 2));
 
             const response = await fetch(`${API_BASE_URL}/api/driver/auth/register`, {
                 method: 'POST',
@@ -273,12 +258,8 @@ const RegisterScreen = () => {
             try {
                 data = JSON.parse(text);
             } catch {
-                console.error('[driverRegister] Non-JSON response:', text);
                 throw new Error('Server not responding. Please try again later.');
             }
-
-            console.log('[driverRegister] Status:', response.status);
-            console.log('[driverRegister] Response:', JSON.stringify(data, null, 2));
 
             if (response.ok) {
                 if (data.token) {
@@ -289,8 +270,7 @@ const RegisterScreen = () => {
             } else {
                 showModal('Error', data.message || data.error || 'Registration failed');
             }
-        } catch (error) {
-            console.error('Registration Error:', error);
+        } catch {
             showModal('Error', 'Network error');
         } finally {
             setLoading(false);

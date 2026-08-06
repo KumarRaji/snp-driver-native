@@ -62,9 +62,6 @@ const ResetPasswordScreen = () => {
     try {
       // Call the reset-password API
       const data = await resetPassword(phone, password);
-      console.log('Reset password response:', data);
-
-      console.log('Reset password API response:', data);
       
       if (data.ok || data.success) {
         showModal('Success', 'Password reset successfully! You can now login.');
@@ -90,7 +87,6 @@ const ResetPasswordScreen = () => {
         showModal('Error', errorMessage);
       }
     } catch (error: any) {
-      console.error("RESET PASSWORD ERROR:", error);
       const isNetworkError = error?.message?.toLowerCase().includes('fetch') || error?.message?.toLowerCase().includes('network');
       const errorTitle = isNetworkError ? 'Network Error' : 'Error';
       showModal(errorTitle, error?.message || 'An unexpected error occurred');

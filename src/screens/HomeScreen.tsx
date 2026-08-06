@@ -81,8 +81,7 @@ const HomeScreen = () => {
       const data = await getTrips();
       if (await handleLogoutIfRequired(data, navigation)) return;
       setTrips(data?.bookings || data?.trips || []);
-    } catch (error) {
-      console.error('Error fetching trips:', error);
+    } catch {
     } finally {
       setIsFetching(false);
     }
@@ -393,15 +392,6 @@ const HomeScreen = () => {
                             <Text style={styles.buttonText}>Start Trip</Text>
                           </>
                       }
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.cancelButton}
-                      onPress={() => { setSelectedTrip(trip); setCancelModal(true); }}
-                      disabled={loadingId === trip.id}
-                    >
-                      <Feather name="x" size={18} color="#EF4444" />
-                      <Text style={styles.cancelButtonText}>Cancel</Text>
                     </TouchableOpacity>
                   </View>
                 ) : needReverify ? (

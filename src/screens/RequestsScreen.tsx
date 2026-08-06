@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -53,6 +53,12 @@ const RequestsScreen = () => {
   useFocusEffect(
     useCallback(() => {
       fetchRequests();
+
+      const interval = setInterval(() => {
+        fetchRequests();
+      }, 10000);
+
+      return () => clearInterval(interval);
     }, [])
   );
 
@@ -76,8 +82,7 @@ const RequestsScreen = () => {
 
       setHasPackage(hasActivePackage);
       setActiveSub(sub);
-    } catch (e) {
-      console.error('Fetch requests error:', e);
+    } catch {
     } finally {
       setLoadingSub(false);
       setIsFetching(false);
@@ -94,8 +99,7 @@ const RequestsScreen = () => {
       setRequests((prev) =>
         prev.map((r) => (r.id === id ? { ...r, status: action } : r))
       );
-    } catch (e) {
-      console.error('Perform action error:', e);
+    } catch {
     } finally {
       setLoadingId(null);
     }

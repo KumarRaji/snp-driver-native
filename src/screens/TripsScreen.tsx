@@ -10,9 +10,6 @@ import {
 import { getTrips, handleLogoutIfRequired } from '../api/driverApi';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../api/config';
-import CustomAlert from '../components/CustomAlert';
 
 const formatDateTime = (value: string) => {
   if (!value) return '';
@@ -24,16 +21,7 @@ const TripsScreen = () => {
   const [trips, setTrips] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [isFetching, setIsFetching] = useState(false);
-  const [modal, setModal] = useState({ visible: false, title: '', message: '', type: 'info' as 'success' | 'error' | 'warning' | 'info', buttons: [] as any[] });
   const navigation = useNavigation<any>();
-
-  const showAlert = (title: string, message: string, type: 'success' | 'error' | 'warning' | 'info' = 'info', buttons: any[] = []) => {
-    setModal({ visible: true, title, message, type, buttons });
-  };
-
-  const hideAlert = () => {
-    setModal({ visible: false, title: '', message: '', type: 'info', buttons: [] });
-  };
 
   useFocusEffect(
     useCallback(() => {
@@ -74,8 +62,7 @@ const TripsScreen = () => {
       });
 
       setTrips(sortedTrips);
-    } catch (error) {
-      console.error('Error fetching trips:', error);
+    } catch {
       setTrips([]);
     } finally {
       setIsFetching(false);
@@ -99,48 +86,6 @@ const TripsScreen = () => {
     }
   };
 
-  const handleCancelTrip = async (tripId: string) => {
-    showAlert(
-      'Cancel Trip',
-      'Are you sure you want to request cancellation?\n\nIf approved by the Admin, 1 duty will be deducted from your package.',
-      'warning',
-      [
-        { text: 'No', onPress: hideAlert, style: 'cancel' },
-        {
-          text: 'Yes',
-          onPress: async () => {
-            hideAlert();
-            try {
-              const token = await AsyncStorage.getItem('auth-token');
-              const response = await fetch(`${API_BASE_URL}/api/trips/${tripId}/request-cancel`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                },
-              });
-              const data = await response.json();
-              if (response.ok) {
-                showAlert('Success', 'Cancellation request submitted successfully.', 'success', [
-                  { text: 'Okay', onPress: () => { hideAlert(); fetchTrips(); }, style: 'default' }
-                ]);
-              } else {
-                showAlert('Error', data.error || 'Failed to request cancellation.', 'error', [
-                  { text: 'Okay', onPress: hideAlert, style: 'default' }
-                ]);
-              }
-            } catch (e) {
-              showAlert('Error', 'Network Error', 'error', [
-                { text: 'Okay', onPress: hideAlert, style: 'default' }
-              ]);
-            }
-          },
-          style: 'destructive',
-        },
-      ]
-    );
-  };
-
   const getCancelledLabel = (trip: any) => {
     const reason = trip.cancellationReason?.toLowerCase() || '';
     if (reason.includes('driver')) return 'Cancelled by Driver';
@@ -154,14 +99,6 @@ const TripsScreen = () => {
 
   const completedTrips = trips.filter(
     (t) => t.status === 'COMPLETED'
-  );
-
-  const cancellationPendingTrips = trips.filter(
-    (t) => t.cancellationRequested === true && t.status !== 'CANCELLED'
-  );
-
-  const cancelledTrips = trips.filter(
-    (t) => t.status === 'CANCELLED' || t.status === 'CANCELLED_BY_DRIVER' || t.status === 'CANCELLED_BY_CUSTOMER'
   );
 
   return (
@@ -217,25 +154,6 @@ const TripsScreen = () => {
 
             <Text style={[styles.label, { marginTop: 10 }]}>EST. EARNINGS</Text>
             <Text style={styles.earnings}>₹{trip.estimateAmount || 0}</Text>
-
-            {(trip.status === 'CONFIRMED' || trip.status === 'ONGOING') &&
-              !trip.cancellationRequested && (
-              <TouchableOpacity
-                style={styles.cancelButton}
-                activeOpacity={0.8}
-                onPress={() => handleCancelTrip(trip.id)}
-              >
-                <Feather
-                  name="x"
-                  size={18}
-                  color="#ef4444"
-                />
-
-                <Text style={styles.cancelButtonText}>
-                  Cancel Trip
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
         ))
       )}
@@ -317,102 +235,6 @@ const TripsScreen = () => {
         ))
       )}
 
-      {/* 🔥 Cancellation Pending Section */}
-      <Text style={[styles.header, { marginTop: 20, marginBottom: 15 }]}>Cancellation Pending</Text>
-
-      {cancellationPendingTrips.length === 0 ? (
-        <Text style={styles.emptySmall}>No pending cancellations.</Text>
-      ) : (
-        cancellationPendingTrips.map((trip) => (
-          <View key={trip.id} style={styles.card}>
-            <View style={styles.topRow}>
-              <View style={styles.tripTypeBadge}>
-                <Text style={styles.tripTypeText}>
-                  {trip.serviceType || trip.tripType || '-'}
-                </Text>
-              </View>
-              <View style={styles.pendingBadge}>
-                <Text style={styles.pendingText}>Cancellation Pending</Text>
-              </View>
-            </View>
-
-            <View style={styles.timelineRow}>
-              <View style={styles.timelineLeft}>
-                <View style={styles.outerDot}><View style={styles.innerDot} /></View>
-                <View style={styles.line} />
-                <Feather name="map-pin" size={14} color="#000" />
-              </View>
-              <View style={styles.timelineRight}>
-                <Text style={styles.label}>PICKUP</Text>
-                <Text style={styles.location}>{trip.pickupLocation}</Text>
-                <Text style={[styles.label, { marginTop: 10 }]}>DROP</Text>
-                <Text style={styles.location}>{trip.dropLocation}</Text>
-              </View>
-            </View>
-
-            <Text style={[styles.label, { marginTop: 10 }]}>DATE & TIME</Text>
-            <Text style={styles.value}>
-              {trip.startDate || 'N/A'} at {trip.startTime || 'N/A'}
-            </Text>
-
-            <Text style={[styles.label, { marginTop: 10 }]}>EST. AMOUNT</Text>
-            <Text style={styles.earnings}>₹{trip.estimateAmount || 0}</Text>
-          </View>
-        ))
-      )}
-
-      {/* 🔥 Cancelled Section */}
-      <Text style={[styles.header, { marginTop: 20, marginBottom: 15 }]}>Cancelled Trips</Text>
-
-      {cancelledTrips.length === 0 ? (
-        <Text style={styles.emptySmall}>No cancelled trips.</Text>
-      ) : (
-        cancelledTrips.map((trip) => (
-          <View key={trip.id} style={styles.card}>
-            <View style={styles.topRow}>
-              <View style={styles.tripTypeBadge}>
-                <Text style={styles.tripTypeText}>
-                  {trip.serviceType || trip.tripType || '-'}
-                </Text>
-              </View>
-              <View style={styles.cancelledBadge}>
-                <Text style={styles.cancelledText}>{getCancelledLabel(trip)}</Text>
-              </View>
-            </View>
-
-            <View style={styles.timelineRow}>
-              <View style={styles.timelineLeft}>
-                <View style={styles.outerDot}><View style={styles.innerDot} /></View>
-                <View style={styles.line} />
-                <Feather name="map-pin" size={14} color="#000" />
-              </View>
-              <View style={styles.timelineRight}>
-                <Text style={styles.label}>PICKUP</Text>
-                <Text style={styles.location}>{trip.pickupLocation}</Text>
-                <Text style={[styles.label, { marginTop: 10 }]}>DROP</Text>
-                <Text style={styles.location}>{trip.dropLocation}</Text>
-              </View>
-            </View>
-
-            <Text style={[styles.label, { marginTop: 10 }]}>DATE & TIME</Text>
-            <Text style={styles.value}>
-              {trip.startDate || 'N/A'} at {trip.startTime || 'N/A'}
-            </Text>
-
-            <Text style={[styles.label, { marginTop: 10 }]}>EST. AMOUNT</Text>
-            <Text style={styles.earnings}>₹{trip.estimateAmount || 0}</Text>
-          </View>
-        ))
-      )}
-
-      <CustomAlert
-        visible={modal.visible}
-        title={modal.title}
-        message={modal.message}
-        type={modal.type}
-        buttons={modal.buttons}
-        onClose={hideAlert}
-      />
     </ScrollView>
   );
 };
@@ -606,24 +428,6 @@ const styles = StyleSheet.create({
   ratingContainer: { marginTop: 4 },
   star: { color: '#FBBF24', fontSize: 16 },
   feedback: { color: '#666', fontStyle: 'italic', fontSize: 12, marginTop: 2 },
-
-  cancelButton: {
-    marginTop: 18,
-    height: 48,
-    borderWidth: 1.5,
-    borderColor: '#fca5a5',
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelButtonText: {
-    marginLeft: 8,
-    color: '#ef4444',
-    fontSize: 16,
-    fontWeight: '700',
-  },
 
   timelineRow: {
     flexDirection: 'row',

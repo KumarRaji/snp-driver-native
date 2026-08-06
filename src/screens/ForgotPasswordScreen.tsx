@@ -42,54 +42,37 @@ const ForgotPasswordScreen = () => {
             // Call the sendOTP API
             const data = await sendOTP(phone);
             
-            console.log('sendOTP API Result:', data);
-
-            console.log('API response:', data);
-            
             if (data.ok || data.success) {
                 // API call was successful
                 showModal('Success', 'OTP sent successfully to your mobile number.');
                 setTimeout(() => navigation.navigate('VerifyOTP', { phone }), 1500);
             } else if (data.error) {
                 // API call failed
-                console.log('Processing error response:', data);
                 let errorMessage = data.message || 'Failed to send OTP';
-                console.log('Initial errorMessage:', errorMessage);
                 
                 // Provide more specific error messages
                 if (data.isHtml) {
-                    console.log('Response is HTML');
                     if (errorMessage && errorMessage.includes('404')) {
-                        console.log('Error contains 404');
                         errorMessage = 'Forgot password endpoint not found. Please check if this feature is enabled.';
                     } else if (errorMessage && errorMessage.includes('500')) {
-                        console.log('Error contains 500');
                         errorMessage = 'Server error. Please try again later.';
                     } else if (errorMessage && errorMessage.includes('CORS')) {
-                        console.log('Error contains CORS');
                         errorMessage = 'Server configuration error. Please contact support.';
                     } else if (errorMessage && errorMessage.includes('HTML instead of JSON')) {
-                        console.log('Error contains HTML instead of JSON');
                         errorMessage = 'Server returned unexpected response. The forgot password feature might not be implemented.';
                     }
                 }
                 
                 // Hide internal database/server errors
-                console.log('Checking for prisma or server errors');
                 if ((errorMessage && errorMessage.toLowerCase().includes('prisma')) || data.status >= 500) {
-                    console.log('Found prisma or server error');
                     errorMessage = 'An unexpected server error occurred. Please try again later.';
                 }
-
-                console.log('Final errorMessage:', errorMessage);
                 showModal('Error', errorMessage);
             } else {
                 // Unknown response format
                 showModal('Error', 'Unexpected server response. Please try again.');
             }
         } catch (error: any) {
-            console.error("SEND OTP ERROR:", error);
-            
             // Safely get error message
             let errorMessage = 'An unexpected error occurred';
             if (error && typeof error === 'object') {
@@ -149,7 +132,6 @@ const ForgotPasswordScreen = () => {
                         <View style={styles.phoneInputContainer}>
                             <View style={styles.countryCodeContainer}>
                                 <Text style={styles.countryCode}>+91</Text>
-                                <Text style={styles.separator}>|</Text>
                             </View>
                             <TextInput
                                 style={styles.phoneInput}
@@ -257,12 +239,6 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: 'bold',
         color: '#000',
-    },
-    separator: {
-        fontSize: 16,
-        color: '#999',
-        marginLeft: 8,
-        marginRight: 8,
     },
     phoneInput: {
         flex: 1,

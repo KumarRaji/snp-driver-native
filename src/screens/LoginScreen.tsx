@@ -46,9 +46,7 @@ const LoginScreen = () => {
                 // Save token and wait for it to complete
                 try {
                     await AsyncStorage.setItem('auth-token', data.token);
-                    console.log('Token saved successfully');
-                } catch (storageError) {
-                    console.error('ASYNC STORAGE ERROR:', storageError);
+                } catch {
                     showModal('Error', 'Failed to save authentication token.');
                     setLoading(false);
                     return;
@@ -58,7 +56,6 @@ const LoginScreen = () => {
                 resetLogoutFlag();
                 navigation.replace('DriverTabs');
             } else {
-                console.log('Login error response:', data);
                 let errorMessage = data.message || data.error || 'Invalid credentials';
                 
                 // Provide more specific error messages
@@ -78,7 +75,6 @@ const LoginScreen = () => {
                 showModal('Access Denied', errorMessage);
             }
         } catch (error: any) {
-            console.error("LOGIN ERROR:", error);
             const isNetworkError = error?.message?.toLowerCase().includes('fetch') || error?.message?.toLowerCase().includes('network');
             const errorTitle = isNetworkError ? 'Network Error' : 'Error';
             showModal(errorTitle, error?.message || 'An unexpected error occurred');

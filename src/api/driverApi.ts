@@ -3,26 +3,24 @@ import { Alert } from 'react-native';
 
 const BASE_URL = 'https://drivemate.api.luisant.cloud/api';
 let isLoggingOut = false;
+let consecutiveTokenFailures = 0;
 
 export const resetLogoutFlag = () => {
   isLoggingOut = false;
+  consecutiveTokenFailures = 0;
 };
 
 const getHeaders = async () => {
   try {
     const token = await AsyncStorage.getItem('auth-token');
     if (!token) {
-      console.warn('No auth token found in AsyncStorage');
       return null;
     }
-
-    console.log('Token retrieved:', token.substring(0, 20) + '...');
     return {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     };
-  } catch (error) {
-    console.error('Error reading auth token:', error);
+  } catch {
     return null;
   }
 };
@@ -32,7 +30,6 @@ export const apiCall = async (url: string, options: any = {}, retryCount = 0): P
   const MAX_RETRIES = 2;
   const headers = await getHeaders();
   if (!headers) {
-    console.warn('No auth headers available for API call to:', url);
     return {
       logout: true,
       message: 'Please login again.',
@@ -42,12 +39,9 @@ export const apiCall = async (url: string, options: any = {}, retryCount = 0): P
   try {
     const res = await fetch(url, { ...options, headers });
     const text = await res.text();
-    console.log('API:', url, 'Status:', res.status);
-    console.log('Raw Response:', text.substring(0, 500));
 
     try {
       const data = JSON.parse(text);
-      console.log('Parsed Response:', data);
 
       // Detect deactivated or unauthorized states
       const isDeactivated =
@@ -74,15 +68,24 @@ export const apiCall = async (url: string, options: any = {}, retryCount = 0): P
 
       // Retry on 403 with "Invalid token" (transient backend issue)
       if (res.status === 403 && isTokenError && retryCount < MAX_RETRIES) {
-        console.warn(`Retrying ${url} (attempt ${retryCount + 1}/${MAX_RETRIES})`);
         await new Promise(resolve => setTimeout(resolve, 500));
         return apiCall(url, options, retryCount + 1);
       }
 
-      // Only logout if we have a clear token error AND 401/403 after retries
+      // Retry transient token errors first. Only force logout after repeated failures.
       if (isTokenError && (res.status === 401 || res.status === 403)) {
-        console.error('Token error detected:', { isTokenError, status: res.status, error: data?.error, message: data?.message });
-        return { logout: true, message: data?.message || 'Your session expired. Please login again.' };
+        consecutiveTokenFailures += 1;
+
+        if (retryCount < MAX_RETRIES) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          return apiCall(url, options, retryCount + 1);
+        }
+
+        if (consecutiveTokenFailures >= 2) {
+          return { logout: true, message: data?.message || 'Your session expired. Please login again.' };
+        }
+
+        return { error: true, message: data?.message || 'Your session is temporarily unavailable. Please try again.' };
       }
 
       // For other 401/403 errors, return them as normal errors (not logout)
@@ -90,6 +93,7 @@ export const apiCall = async (url: string, options: any = {}, retryCount = 0): P
         return { error: true, message: data?.message || 'Authentication error. Please try again.' };
       }
 
+      consecutiveTokenFailures = 0;
       return data;
     } catch {
       // HTML response (server error, account blocked, or gateway issue)
@@ -99,13 +103,11 @@ export const apiCall = async (url: string, options: any = {}, retryCount = 0): P
         return { error: true, message: 'Temporary authentication issue. Please try again.' };
       }
       if (res.status >= 500) {
-        console.error('Server error on', url, '- not logging out');
         return { error: true, message: 'Server error. Please try again later.' };
       }
       return { error: true, message: 'Server not responding. Please try again later.' };
     }
-  } catch (error) {
-    console.error('API Network Error:', error);
+  } catch {
     return { error: true, message: 'Server not responding. Please check your connection.' };
   }
 };
@@ -173,8 +175,7 @@ export const deleteAccount = async () => {
           return { error: true, message: 'Unable to delete account. Please try again later.' };
         }
       }
-    } catch (error) {
-      console.error('Delete account error:', error);
+    } catch {
     }
   }
 

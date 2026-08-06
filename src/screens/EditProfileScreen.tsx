@@ -136,8 +136,7 @@ const EditProfileScreen = () => {
         const data = await res.json();
         showAlert('Error', data.message || data.error || 'Failed to update profile', 'error');
       }
-    } catch (error) {
-      console.error('Error saving profile:', error);
+    } catch {
       showAlert('Error', 'Network error occurred while saving.', 'error');
     } finally {
       setLoading(false);

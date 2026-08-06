@@ -46,8 +46,7 @@ const PackagesScreen = () => {
       const data = await getActiveSubscription();
       if (await handleLogoutIfRequired(data, navigation)) return;
       setActivePlan(data);
-    } catch (e) {
-      console.error('Fetch Active Plan Error:', e);
+    } catch {
     }
   };
 
@@ -93,8 +92,7 @@ const PackagesScreen = () => {
           },
         },
       ], 'success');
-    } catch (err) {
-      console.error(err);
+    } catch {
       showAlert('Error', 'Payment Failed ❌');
     } finally {
       setLoading(false);

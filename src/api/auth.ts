@@ -5,9 +5,6 @@ export const driverLogin = async (phone: string, password: string) => {
   const url = `${API_BASE_URL}/api/driver/auth/login`;
   const requestBody = { phone, password };
   
-  console.log('Login URL:', url);
-  console.log('Login Request Body:', requestBody);
-  
   try {
     const response = await fetch(
       url,
@@ -21,18 +18,12 @@ export const driverLogin = async (phone: string, password: string) => {
       }
     );
 
-    console.log('Login Status:', response.status);
-    console.log('Login Content-Type:', response.headers.get('content-type'));
-    
     const text = await response.text();
-    console.log('Login Raw Response:', text.substring(0, 500));
     
     // Check if it's HTML
     const isHtml = text && text.trim().startsWith('<');
-    console.log('Is HTML response:', isHtml);
     
     if (isHtml) {
-      console.log('Server returned HTML error page');
       if (text.includes('404') || text.includes('Not Found')) {
         return {
           error: true,
@@ -61,15 +52,13 @@ export const driverLogin = async (phone: string, password: string) => {
     // Try to parse JSON
     try {
       const data = JSON.parse(text);
-      console.log('Login Parsed JSON:', data);
       
       return { 
         ...data, 
         status: response.status, 
         ok: response.ok 
       };
-    } catch (parseError) {
-      console.error('Login JSON parse error:', parseError);
+    } catch {
       return {
         error: true,
         message: 'Server returned non-JSON response',
@@ -79,7 +68,6 @@ export const driverLogin = async (phone: string, password: string) => {
       };
     }
   } catch (fetchError: any) {
-    console.error('Login Fetch error:', fetchError);
     return {
       error: true,
       message: fetchError.message || 'Network error',
@@ -107,9 +95,6 @@ export const sendOTP = async (phone: string) => {
   const endpoint = `${API_BASE_URL}/api/auth/send-otp`;
   const requestBody = { phone: cleanPhone };
   
-  console.log(`Sending OTP to endpoint: ${endpoint}`);
-  console.log(`Request body:`, requestBody);
-  
   try {
     const response = await fetch(
       endpoint,
@@ -124,8 +109,6 @@ export const sendOTP = async (phone: string) => {
     );
 
     const text = await response.text();
-    console.log(`Response Status:`, response.status);
-    console.log(`Response:`, text);
     
     try {
       const data = JSON.parse(text);
@@ -135,8 +118,7 @@ export const sendOTP = async (phone: string) => {
         ok: response.ok,
         endpointUsed: endpoint
       };
-    } catch (parseError) {
-      console.error(`JSON parse error:`, parseError);
+    } catch {
       return {
         error: true,
         message: 'Server returned non-JSON response',
@@ -147,7 +129,6 @@ export const sendOTP = async (phone: string) => {
       };
     }
   } catch (fetchError: any) {
-    console.error(`Fetch error:`, fetchError);
     return {
       error: true,
       message: fetchError.message || 'Network error',
@@ -162,9 +143,6 @@ export const resetPassword = async (phone: string, password: string) => {
   const url = `${API_BASE_URL}/api/driver/auth/reset-password`;
   const requestBody = { phone, password };
   
-  console.log('Reset Password URL:', url);
-  console.log('Request Body:', requestBody);
-  
   try {
     const response = await fetch(
       url,
@@ -178,26 +156,18 @@ export const resetPassword = async (phone: string, password: string) => {
       }
     );
 
-    console.log('Status:', response.status);
-    console.log('Content-Type:', response.headers.get('content-type'));
-    
     const text = await response.text();
-    console.log('Raw Response:', text);
     
     let data;
     try {
       data = JSON.parse(text);
-      console.log('Parsed JSON:', data);
       
       return { 
         ...data, 
         status: response.status, 
         ok: response.ok 
       };
-    } catch (parseError) {
-      console.error('JSON parse error:', parseError);
-      console.log('Non JSON Response:', text);
-      
+    } catch {
       return {
         ok: false,
         status: response.status,
@@ -207,7 +177,6 @@ export const resetPassword = async (phone: string, password: string) => {
       };
     }
   } catch (fetchError: any) {
-    console.error('Fetch error:', fetchError);
     return {
       error: true,
       message: fetchError.message || 'Network error',
@@ -232,8 +201,6 @@ export const verifyOTPOnly = async (phone: string, otp: string) => {
     );
 
     const text = await response.text();
-    console.log('verifyOTPOnly - Status:', response.status);
-    console.log('verifyOTPOnly - Response:', text);
 
     try {
       const data = JSON.parse(text);
@@ -242,8 +209,7 @@ export const verifyOTPOnly = async (phone: string, otp: string) => {
         status: response.status, 
         ok: response.ok 
       };
-    } catch (parseError) {
-      console.error('verifyOTPOnly - JSON parse error:', parseError);
+    } catch {
       return {
         error: true,
         message: 'Server returned non-JSON response',
@@ -253,7 +219,6 @@ export const verifyOTPOnly = async (phone: string, otp: string) => {
       };
     }
   } catch (fetchError: any) {
-    console.error('verifyOTPOnly - Fetch error:', fetchError);
     return {
       error: true,
       message: fetchError.message || 'Network error',

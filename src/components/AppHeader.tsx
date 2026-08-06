@@ -78,8 +78,7 @@ const AppHeader = () => {
         'profile',
         JSON.stringify({ name: fullName, image })
       );
-    } catch (e) {
-      console.error('Profile error:', e);
+    } catch {
       setLoading(false);
     }
   };

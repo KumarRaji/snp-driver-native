@@ -56,8 +56,7 @@ const ProfileScreen = () => {
       setProfile(data?.user || data);
       setSubscription(subData);
       setTrips(tripsData?.trips || tripsData?.bookings || []);
-    } catch (err) {
-      console.error('Fetch Profile Error:', err);
+    } catch {
     } finally {
       setLoading(false);
     }
@@ -159,8 +158,7 @@ const ProfileScreen = () => {
         ],
         'success'
       );
-    } catch (error) {
-      console.error('Delete account request failed:', error);
+    } catch {
       showAlert(
         'Error', 
         'Unable to delete account. Please try again later.',
