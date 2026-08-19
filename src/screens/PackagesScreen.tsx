@@ -13,6 +13,7 @@ import CustomAlert from '../components/CustomAlert';
 
 const PackagesScreen = () => {
   const [packages, setPackages] = useState<any[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedPackage, setSelectedPackage] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -35,7 +36,16 @@ const PackagesScreen = () => {
     try {
       const data = await getPackages();
       if (await handleLogoutIfRequired(data, navigation)) return;
-      setPackages(data.packages || []);
+      const normalizedPackages = (data.packages || []).map((pkg: any) => ({
+        ...pkg,
+        category:
+          pkg.category ||
+          pkg.plan?.category ||
+          pkg.package?.category ||
+          pkg.type ||
+          '',
+      }));
+      setPackages(normalizedPackages);
     } finally {
       setIsFetching(false);
     }
@@ -108,6 +118,26 @@ const PackagesScreen = () => {
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
   };
 
+  const PACKAGE_CATEGORIES = [
+    'All',
+    'Silver',
+    'Gold',
+    'Platinum',
+    'Diamond',
+  ];
+  const filteredPackages = packages.filter((pkg) => {
+    if (selectedCategory === 'All') {
+      return true;
+    }
+
+    const packageCategory = String(pkg.category || '')
+      .trim()
+      .toLowerCase();
+    const selected = selectedCategory.trim().toLowerCase();
+
+    return packageCategory === selected;
+  });
+
   return (
     <View style={{ flex: 1 }}>
       
@@ -121,8 +151,31 @@ const PackagesScreen = () => {
           </Text>
         </View>
 
+        {/* Package Categories */}
+        <View style={styles.categoryContainer}>
+          {PACKAGE_CATEGORIES.map((category) => (
+            <TouchableOpacity
+              key={category}
+              style={[
+                styles.categoryButton,
+                selectedCategory === category && styles.categoryButtonActive,
+              ]}
+              onPress={() => setSelectedCategory(category)}
+            >
+              <Text
+                style={[
+                  styles.categoryText,
+                  selectedCategory === category && styles.categoryTextActive,
+                ]}
+              >
+                {category}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {/* Packages */}
-        {packages.map((pkg) => {
+        {filteredPackages.map((pkg) => {
           const daysLeft = getDaysLeft();
 
           const planId =
@@ -156,12 +209,16 @@ const PackagesScreen = () => {
                 </View>
               )}
 
-            <Text style={styles.name}>{pkg.name}</Text>
+            <Text style={styles.packageTitle}>
+              {pkg.category ? `${pkg.category} ` : ''}₹{pkg.price}
+            </Text>
 
-            <View style={styles.row}>
-              <Text style={styles.price}>₹{pkg.price}</Text>
-              <Text style={styles.duration}>/{pkg.duration} days</Text>
-            </View>
+            <Text style={styles.packageName}>
+              {pkg.name}
+              <Text style={styles.packageDuration}>
+                {' · '}{pkg.duration} days
+              </Text>
+            </Text>
 
             <Text style={styles.desc}>
               {pkg.description || 'Mini 4 hour Rs.400–450, Extra per hour Rs.80–90'}
@@ -205,8 +262,14 @@ const PackagesScreen = () => {
 
             {selectedPackage && (
               <>
+                <Text style={styles.modalPackageTitle}>
+                  {selectedPackage.category ? `${selectedPackage.category} ` : ''}₹{selectedPackage.price}
+                </Text>
                 <Text style={styles.modalSub}>
-                  {selectedPackage.name} - ₹{selectedPackage.price}
+                  {selectedPackage.name}
+                  <Text style={styles.modalDuration}>
+                    {' · '}{selectedPackage.duration} days
+                  </Text>
                 </Text>
                 <Text style={styles.modalHint}>
                   Choose how you want to pay
@@ -216,20 +279,26 @@ const PackagesScreen = () => {
 
             {/* Cash */}
             <TouchableOpacity
-              style={[styles.payButton, { backgroundColor: '#22c55e' }]}
+              style={[styles.payButton, styles.cashButton]}
               onPress={() => handlePayment('CASH')}
               disabled={loading}
             >
-              <Text style={styles.payText}>{loading ? 'Processing...' : 'Cash'}</Text>
+              <View style={styles.payButtonContent}>
+                <Text style={styles.paymentIcon}>💵</Text>
+                <Text style={styles.payText}>{loading ? 'Processing...' : 'Cash'}</Text>
+              </View>
             </TouchableOpacity>
 
             {/* UPI */}
             <TouchableOpacity
-              style={[styles.payButton, { backgroundColor: '#3b82f6' }]}
+              style={[styles.payButton, styles.upiButton]}
               onPress={() => handlePayment('UPI')}
               disabled={loading}
             >
-              <Text style={styles.payText}>{loading ? 'Processing...' : 'UPI'}</Text>
+              <View style={styles.payButtonContent}>
+                <Text style={styles.paymentIcon}>💬</Text>
+                <Text style={styles.payText}>{loading ? 'Processing...' : 'UPI'}</Text>
+              </View>
             </TouchableOpacity>
 
             {/* Cancel */}
@@ -279,6 +348,40 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
+  categoryContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 18,
+  },
+
+  categoryButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#e5e5e5',
+  },
+
+  categoryButtonActive: {
+    backgroundColor: '#000',
+    borderColor: '#000',
+  },
+
+  categoryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#666',
+  },
+
+  categoryTextActive: {
+    color: '#fff',
+    fontWeight: '700',
+  },
+
   card: {
     backgroundColor: '#fff',
     padding: 18,
@@ -296,28 +399,21 @@ const styles = StyleSheet.create({
     borderColor: '#000',
   },
 
-  name: {
+  packageTitle: {
     fontSize: 16,
-    fontWeight: '600',
-  },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    marginTop: 6,
-  },
-
-  price: {
-    fontSize: 22,
-    fontWeight: 'bold',
-  },
-
-  duration: {
-    fontSize: 13,
-    color: '#777',
-    marginLeft: 6,
-    marginBottom: 2,
     fontWeight: '700',
+    color: '#111',
+  },
+
+  packageName: {
+    fontSize: 13,
+    color: '#666',
+    marginTop: 4,
+  },
+
+  packageDuration: {
+    color: '#999',
+    fontWeight: '400',
   },
 
   desc: {
@@ -395,15 +491,27 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
+  modalPackageTitle: {
+    fontSize: 16,
+    fontWeight: '400',
+    color: '#333',
+    marginBottom: 4,
+  },
+
   modalSub: {
     fontSize: 15,
+    color: '#555',
     marginBottom: 6,
+  },
+
+  modalDuration: {
+    color: '#999',
   },
 
   modalHint: {
     fontSize: 13,
     color: '#777',
-    marginBottom: 15,
+    marginBottom: 18,
   },
 
   payButton: {
@@ -414,9 +522,29 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
+  cashButton: {
+    backgroundColor: '#22c55e',
+  },
+
+  upiButton: {
+    backgroundColor: '#3b82f6',
+  },
+
+  payButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  paymentIcon: {
+    fontSize: 22,
+    marginRight: 10,
+  },
+
   payText: {
     color: '#fff',
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontWeight: '700',
   },
 
   cancel: {
