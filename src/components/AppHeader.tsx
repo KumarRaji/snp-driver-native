@@ -90,7 +90,11 @@ const AppHeader = () => {
 
   return (
     <View style={styles.header}>
-      <Text style={styles.logo}>SNP</Text>
+      <Image
+        source={require('../../assets/carlogo.png')}
+        style={styles.logo}
+        resizeMode="contain"
+      />
 
       <View style={styles.right}>
         {/* Name + Avatar */}
@@ -192,9 +196,9 @@ const styles = StyleSheet.create({
   },
 
   logo: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
+    width: 115,
+    height: 38,
+    marginLeft: -4,
   },
 
   right: {
