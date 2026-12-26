@@ -32,7 +32,8 @@
     },
     "owner": "kumarr2291",
     "plugins": [
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-sharing"
     ]
   }
 }
