@@ -192,7 +192,25 @@ export const getSubscription = () => apiCall(`${BASE_URL}/subscriptions/driver`)
 export const getTrips = () => apiCall(`${BASE_URL}/trips/driver`);
 
 // 📥 Booking Requests
-export const getRequests = () => apiCall(`${BASE_URL}/booking-workflow/driver/pending-requests`);
+export const getRequests = (type: 'PENDING' | 'HISTORY' = 'PENDING') =>
+  apiCall(`${BASE_URL}/booking-workflow/driver/pending-requests?type=${type}`);
+
+// 📢 Free Listing
+export const getFreeListingRides = () =>
+  apiCall(`${BASE_URL}/booking-workflow/driver/free-listing`);
+
+export const claimFreeListingRide = (
+  id: string,
+  paymentMethod: 'UPI' | 'ONLINE' | 'CASH',
+  paymentReference?: string
+) =>
+  apiCall(`${BASE_URL}/booking-workflow/driver/claim-free-listing/${id}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      paymentMethod,
+      paymentReference: paymentReference || `FL_PAY_${Date.now()}`,
+    }),
+  });
 
 //purchage subscription
 export const purchaseSubscription = (planId: string, paymentMethod: string) =>
