@@ -227,10 +227,10 @@ export const sendStartOTP = (id: string) =>
   apiCall(`${BASE_URL}/trips/${id}/send-start-otp`, { method: 'POST' });
 
 // ✅ Start Trip (verify OTP)
-export const startTripAPI = (id: string, otp: string) =>
+export const startTripAPI = (id: string, otp: string, photos?: { carFrontPhoto?: string; carBackPhoto?: string }) =>
   apiCall(`${BASE_URL}/trips/${id}/start`, {
     method: 'POST',
-    body: JSON.stringify({ otp }),
+    body: JSON.stringify({ otp, ...photos }),
   });
 
 // ❌ Request Cancel

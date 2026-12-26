@@ -51,9 +51,9 @@ const HomeScreen = () => {
   const [startModal, setStartModal] = useState(false);
   const [frontPhoto, setFrontPhoto] = useState<any>(null);
   const [backPhoto, setBackPhoto] = useState<any>(null);
-
-  // OTP modal
+  const [isStartOtpSent, setIsStartOtpSent] = useState(false);
   const [otpModal, setOtpModal] = useState(false);
+
   const [otp, setOtp] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
 
@@ -187,6 +187,23 @@ const HomeScreen = () => {
     }
   };
 
+  const uploadVehiclePhoto = async (photo: any) => {
+    if (!photo?.uri) return undefined;
+    const formData = new FormData();
+    formData.append('file', {
+      uri: photo.uri,
+      name: `${photo.fileName || 'vehicle-photo.jpg'}`,
+      type: photo.mimeType || 'image/jpeg',
+    } as any);
+
+    const response = await fetch('https://api.makecallsnp.com/api/upload/file', {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await response.json();
+    return data?.fileId || data?.url || data?.file?.url || undefined;
+  };
+
   const handleSendOTP = async () => {
     if (!selectedTrip) return;
     try {
@@ -194,6 +211,7 @@ const HomeScreen = () => {
       const data = await sendStartOTP(selectedTrip.id);
       if (await handleLogoutIfRequired(data, navigation)) return;
       if (data?.success) {
+        setIsStartOtpSent(true);
         setStartModal(false);
         setOtpModal(true);
       } else {
@@ -210,13 +228,22 @@ const HomeScreen = () => {
     if (!selectedTrip || otp.length !== 6) return;
     try {
       setOtpLoading(true);
-      const data = await startTripAPI(selectedTrip.id, otp);
+      const [frontUrl, backUrl] = await Promise.all([
+        uploadVehiclePhoto(frontPhoto),
+        uploadVehiclePhoto(backPhoto),
+      ]);
+      const data = await startTripAPI(selectedTrip.id, otp, {
+        ...(frontUrl && { carFrontPhoto: frontUrl }),
+        ...(backUrl && { carBackPhoto: backUrl }),
+      });
       if (await handleLogoutIfRequired(data, navigation)) return;
       if (data?.success) {
-        setOtpModal(false);
         setOtp('');
         setFrontPhoto(null);
         setBackPhoto(null);
+        setIsStartOtpSent(false);
+        setStartModal(false);
+        setOtpModal(false);
         setSelectedTrip(null);
         fetchTrips();
         showAlert(
@@ -240,8 +267,12 @@ const HomeScreen = () => {
 
   const resetStartFlow = () => {
     setStartModal(false);
+    setOtpModal(false);
     setFrontPhoto(null);
     setBackPhoto(null);
+    setIsStartOtpSent(false);
+    setOtp('');
+    setSelectedTrip(null);
   };
 
   return (
@@ -382,7 +413,14 @@ const HomeScreen = () => {
                   <View style={styles.btnRow}>
                     <TouchableOpacity
                       style={styles.startButton}
-                      onPress={() => { setSelectedTrip(trip); setStartModal(true); }}
+                      onPress={() => {
+                        setSelectedTrip(trip);
+                        setFrontPhoto(null);
+                        setBackPhoto(null);
+                        setIsStartOtpSent(false);
+                        setOtp('');
+                        setStartModal(true);
+                      }}
                       disabled={loadingId === trip.id}
                     >
                       {loadingId === trip.id
@@ -420,6 +458,10 @@ const HomeScreen = () => {
                         style={styles.reverifyButton}
                         onPress={() => {
                           setSelectedTrip(trip);
+                          setFrontPhoto(null);
+                          setBackPhoto(null);
+                          setIsStartOtpSent(false);
+                          setOtp('');
                           setStartModal(true);
                         }}
                       >
@@ -509,6 +551,75 @@ const HomeScreen = () => {
         </View>
       </Modal>
 
+      {/* ── Verify OTP Modal ── */}
+      <Modal visible={otpModal} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.verifyOtpModal}>
+            <View style={styles.verifyOtpHeader}>
+              <View style={styles.verifyOtpIcon}>
+                <Feather name="lock" size={30} color="#2563eb" />
+              </View>
+              <Text style={styles.verifyOtpTitle}>Verify OTP</Text>
+              <Text style={styles.verifyOtpSub}>
+                Enter the 6-digit code sent to the customer&apos;s phone to {selectedTrip?.status === 'ONGOING' ? 'continue the ride' : 'start the trip'}.
+              </Text>
+            </View>
+
+            <View style={styles.verifyOtpBody}>
+              <TextInput
+                style={styles.verifyOtpInput}
+                placeholder="0 0 0 0 0 0"
+                placeholderTextColor="#9ca3af"
+                keyboardType="number-pad"
+                maxLength={6}
+                value={otp}
+                onChangeText={(text) => setOtp(text.replace(/[^0-9]/g, '').slice(0, 6))}
+                textAlign="center"
+                textAlignVertical="center"
+              />
+
+              <TouchableOpacity
+                style={styles.verifyOtpResend}
+                onPress={handleSendOTP}
+                disabled={otpLoading}
+              >
+                {otpLoading
+                  ? <ActivityIndicator size="small" color="#2563eb" />
+                  : <Text style={styles.verifyOtpResendText}>Resend OTP</Text>}
+              </TouchableOpacity>
+
+              <View style={styles.verifyOtpActions}>
+                <TouchableOpacity
+                  style={styles.verifyOtpCancel}
+                  onPress={() => {
+                    setOtpModal(false);
+                    setIsStartOtpSent(false);
+                    setOtp('');
+                  }}
+                  disabled={otpLoading}
+                >
+                  <Text style={styles.verifyOtpCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.verifyOtpConfirm,
+                    (otp.length !== 6 || otpLoading) && styles.verifyOtpConfirmDisabled,
+                  ]}
+                  onPress={handleConfirmStart}
+                  disabled={otp.length !== 6 || otpLoading}
+                >
+                  {otpLoading
+                    ? <ActivityIndicator size="small" color="#fff" />
+                    : <Text style={styles.verifyOtpConfirmText}>
+                        {selectedTrip?.status === 'ONGOING' ? 'Verify & Continue' : 'Verify & Start'}
+                      </Text>}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* ── Cancel Trip Modal ── */}
       <Modal visible={cancelModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
@@ -538,93 +649,157 @@ const HomeScreen = () => {
       {/* ── Start Trip Photo Modal ── */}
       <Modal visible={startModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>
-              {selectedTrip?.status === 'ONGOING'
-                ? 'Re-verify Trip'
-                : 'Start Trip'}
-            </Text>
-            <Text style={styles.modalSub}>
-              {selectedTrip?.status === 'ONGOING'
-                ? 'Take new vehicle photos before continuing.'
-                : 'Take vehicle photos before starting.'}
-            </Text>
-
-            <Text style={styles.photoLabel}>CAR FRONT VIEW</Text>
-            <TouchableOpacity style={styles.photoBox} onPress={() => takePhoto('front')}>
-              {frontPhoto
-                ? <Image source={{ uri: frontPhoto.uri }} style={styles.photoPreview} />
-                : <><Feather name="camera" size={24} color="#888" /><Text style={styles.photoHint}>Take Photo</Text></>}
-            </TouchableOpacity>
-
-            <Text style={styles.photoLabel}>CAR BACK VIEW</Text>
-            <TouchableOpacity style={styles.photoBox} onPress={() => takePhoto('back')}>
-              {backPhoto
-                ? <Image source={{ uri: backPhoto.uri }} style={styles.photoPreview} />
-                : <><Feather name="camera" size={24} color="#888" /><Text style={styles.photoHint}>Take Photo</Text></>}
-            </TouchableOpacity>
-
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={resetStartFlow}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalConfirmBtn, (!frontPhoto || !backPhoto) && { backgroundColor: '#ccc' }]}
-                onPress={handleSendOTP}
-                disabled={!frontPhoto || !backPhoto || otpLoading}
-              >
-                {otpLoading
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.modalConfirmText}>
-                      {selectedTrip?.status === 'ONGOING'
-                        ? 'Send Re-verification OTP'
-                        : 'Send OTP'}
-                    </Text>}
+          <View style={[styles.modalContent, styles.startRideSheet]}>
+            <View style={styles.startSheetHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.startSheetEyebrow}>
+                  {selectedTrip?.status === 'ONGOING' ? 'Re-verification needed' : 'Ready to go'}
+                </Text>
+                <Text style={styles.startSheetTitle}>
+                  {selectedTrip?.status === 'ONGOING' ? 'Re-verify & continue' : 'Start ride'}
+                </Text>
+              </View>
+              <TouchableOpacity style={styles.closeCircle} onPress={resetStartFlow}>
+                <Feather name="x" size={17} color="#4b5563" />
               </TouchableOpacity>
             </View>
-          </View>
-        </View>
-      </Modal>
 
-      {/* ── OTP Modal ── */}
-      <Modal visible={otpModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.otpIconWrap}>
-              <Feather name="lock" size={32} color="#fff" />
-            </View>
-            <Text style={styles.modalTitle}>Verify OTP</Text>
-            <Text style={styles.modalSub}>Enter 6 digit code sent to customer</Text>
-            <TextInput
-              style={styles.otpInput}
-              placeholder="______"
-              placeholderTextColor="#ccc"
-              keyboardType="number-pad"
-              maxLength={6}
-              value={otp}
-              onChangeText={setOtp}
-            />
-            <TouchableOpacity onPress={handleSendOTP} disabled={otpLoading}>
-              <Text style={styles.resendText}>Resend OTP</Text>
-            </TouchableOpacity>
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { setOtpModal(false); setOtp(''); }}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalConfirmBtn, otp.length !== 6 && { backgroundColor: '#ccc' }]}
-                onPress={handleConfirmStart}
-                disabled={otp.length !== 6 || otpLoading}
-              >
-                {otpLoading
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.modalConfirmText}>
-                      {selectedTrip?.status === 'ONGOING'
-                        ? 'Verify & Continue Ride'
-                        : 'Verify & Start'}
-                    </Text>}
-              </TouchableOpacity>
-            </View>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.startSheetBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              {selectedTrip?.status === 'ONGOING' && (
+                <View style={styles.reverifyWarning}>
+                  <Feather name="alert-triangle" size={16} color="#d97706" />
+                  <Text style={styles.reverifyWarningText}>
+                    Trip passed 12 hours. Capture fresh vehicle photos and verify the OTP to continue.
+                  </Text>
+                </View>
+              )}
+
+              {selectedTrip?.customer && (
+                <View style={styles.riderRow}>
+                  <View style={styles.riderAvatar}>
+                    <Text style={styles.riderAvatarText}>
+                      {(selectedTrip.customer.name || 'R').trim().charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.riderName}>{selectedTrip.customer.name || 'Customer'}</Text>
+                    <Text style={styles.riderPhone}>
+                      {selectedTrip.customer.phone || selectedTrip.customer.whatsappNumber || 'No phone on file'}
+                    </Text>
+                  </View>
+                  {(selectedTrip.customer.phone || selectedTrip.customer.whatsappNumber) && (
+                    <TouchableOpacity
+                      style={styles.callButton}
+                      onPress={() => Linking.openURL(`tel:${selectedTrip.customer.phone || selectedTrip.customer.whatsappNumber}`)}
+                    >
+                      <Feather name="phone" size={16} color="#111827" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+
+              <View style={styles.startRouteCard}>
+                <View style={styles.startRouteTimeline}>
+                  <View style={styles.startRouteDot} />
+                  <View style={styles.startRouteLine} />
+                  <View style={styles.startRouteSquare} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.startRouteLabel}>Pickup</Text>
+                  <Text style={styles.startRouteLocation}>{selectedTrip?.pickupLocation || '—'}</Text>
+                  <Text style={[styles.startRouteLabel, { marginTop: 10 }]}>Drop-off</Text>
+                  <Text style={styles.startRouteLocation}>{selectedTrip?.dropLocation || '—'}</Text>
+                </View>
+              </View>
+
+              <View>
+                <Text style={styles.startSectionLabel}>Vehicle photos</Text>
+                <View style={styles.photoGrid}>
+                  {[
+                    { type: 'front' as const, label: 'Front view', photo: frontPhoto },
+                    { type: 'back' as const, label: 'Back view', photo: backPhoto },
+                  ].map((tile) => (
+                    <TouchableOpacity
+                      key={tile.type}
+                      style={[styles.photoTile, tile.photo && styles.photoTileCaptured]}
+                      onPress={() => takePhoto(tile.type)}
+                    >
+                      {tile.photo ? (
+                        <>
+                          <Image source={{ uri: tile.photo.uri }} style={styles.photoPreview} />
+                          <View style={styles.capturedBadge}>
+                            <Feather name="check" size={12} color="#15803d" />
+                            <Text style={styles.capturedText}>Captured</Text>
+                          </View>
+                        </>
+                      ) : (
+                        <>
+                          <Feather name="camera" size={20} color="#6b7280" />
+                          <Text style={styles.photoHint}>{tile.label}</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {isStartOtpSent ? (
+                <View>
+                  <View style={styles.otpSentRow}>
+                    <View style={styles.otpSentDot} />
+                    <Text style={styles.otpSentText}>OTP sent to rider&apos;s phone</Text>
+                  </View>
+                  <Text style={styles.startSectionLabel}>Enter the 6-digit OTP</Text>
+                  <TextInput
+                    style={styles.startOtpInput}
+                    placeholder="------"
+                    placeholderTextColor="#d1d5db"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    value={otp}
+                    onChangeText={(text) => setOtp(text.replace(/[^0-9]/g, '').slice(0, 6))}
+                  />
+                  <View style={styles.modalBtnRow}>
+                    <TouchableOpacity style={styles.modalCancelBtn} onPress={resetStartFlow}>
+                      <Text style={styles.modalCancelText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.modalConfirmBtn, (otp.length !== 6 || otpLoading) && { backgroundColor: '#9ca3af' }]}
+                      onPress={handleConfirmStart}
+                      disabled={otp.length !== 6 || otpLoading}
+                    >
+                      {otpLoading
+                        ? <ActivityIndicator color="#fff" size="small" />
+                        : <Text style={styles.modalConfirmText}>
+                            {selectedTrip?.status === 'ONGOING' ? 'Verify & Continue' : 'Verify & Start'}
+                          </Text>}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <TouchableOpacity
+                    style={[styles.sendOtpButton, (!frontPhoto || !backPhoto || otpLoading) && styles.sendOtpDisabled]}
+                    onPress={handleSendOTP}
+                    disabled={!frontPhoto || !backPhoto || otpLoading}
+                  >
+                    {otpLoading
+                      ? <ActivityIndicator color="#fff" size="small" />
+                      : <Text style={styles.sendOtpText}>Send OTP to rider</Text>}
+                  </TouchableOpacity>
+                  {(!frontPhoto || !backPhoto) && (
+                    <Text style={styles.photosRequiredText}>Capture both photos to enable this</Text>
+                  )}
+                  <TouchableOpacity style={styles.startCancelButton} onPress={resetStartFlow}>
+                    <Text style={styles.startCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -811,6 +986,242 @@ const styles = StyleSheet.create({
   photoPreview: { width: '100%', height: '100%', borderRadius: 10 },
   photoHint: { fontSize: 12, color: '#888' },
 
+  startRideSheet: {
+    maxHeight: '92%',
+    padding: 0,
+  },
+  startSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  startSheetEyebrow: {
+    color: '#9ca3af',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  startSheetTitle: {
+    color: '#111827',
+    fontSize: 18,
+    fontWeight: '900',
+    marginTop: 3,
+  },
+  closeCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  startSheetBody: {
+    padding: 16,
+  },
+  reverifyWarning: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    borderRadius: 12,
+    padding: 12,
+  },
+  reverifyWarningText: {
+    flex: 1,
+    color: '#92400e',
+    fontSize: 11,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  riderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  riderAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#0B192C',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  riderAvatarText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  riderName: {
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  riderPhone: {
+    color: '#6b7280',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  callButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  startRouteCard: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 14,
+  },
+  startRouteTimeline: {
+    width: 16,
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  startRouteDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#0B192C',
+  },
+  startRouteLine: {
+    width: 1,
+    flex: 1,
+    backgroundColor: '#d1d5db',
+    marginVertical: 4,
+  },
+  startRouteSquare: {
+    width: 8,
+    height: 8,
+    backgroundColor: '#111827',
+  },
+  startRouteLabel: {
+    color: '#9ca3af',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  startRouteLocation: {
+    color: '#111827',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  startSectionLabel: {
+    color: '#9ca3af',
+    fontSize: 10,
+    fontWeight: '800',
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  photoGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  photoTile: {
+    flex: 1,
+    height: 90,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#d1d5db',
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  photoTileCaptured: {
+    borderColor: '#22c55e',
+  },
+  capturedBadge: {
+    position: 'absolute',
+    bottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#dcfce7',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  capturedText: {
+    color: '#15803d',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  otpSentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  otpSentDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#22c55e',
+  },
+  otpSentText: {
+    color: '#16a34a',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  startOtpInput: {
+    backgroundColor: '#f9fafb',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 12,
+    height: 52,
+    textAlign: 'center',
+    fontSize: 22,
+    letterSpacing: 8,
+    color: '#111827',
+  },
+  sendOtpButton: {
+    marginTop: 12,
+    backgroundColor: '#0B192C',
+    borderRadius: 12,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendOtpDisabled: {
+    backgroundColor: '#9ca3af',
+  },
+  sendOtpText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  photosRequiredText: {
+    color: '#9ca3af',
+    fontSize: 10,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  startCancelButton: {
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  startCancelText: {
+    color: '#374151',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
   // OTP
   otpIconWrap: { backgroundColor: '#000', width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: 12 },
   otpInput: {
@@ -818,6 +1229,103 @@ const styles = StyleSheet.create({
     textAlign: 'center', fontSize: 22, letterSpacing: 8, marginVertical: 14, color: '#000',
   },
   resendText: { textAlign: 'center', color: '#3B82F6', fontWeight: '600', marginBottom: 10 },
+  verifyOtpModal: {
+    width: '100%',
+    maxWidth: 380,
+    alignSelf: 'center',
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  verifyOtpHeader: {
+    alignItems: 'center',
+    backgroundColor: '#f9fafb',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+    padding: 24,
+  },
+  verifyOtpIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#dbeafe',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  verifyOtpTitle: {
+    color: '#111827',
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  verifyOtpSub: {
+    color: '#6b7280',
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  verifyOtpBody: {
+    padding: 24,
+  },
+  verifyOtpInput: {
+    width: '100%',
+    height: 58,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    backgroundColor: '#f3f4f6',
+    borderRadius: 12,
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 0,
+    paddingLeft: 0,
+    paddingRight: 0,
+    color: '#111827',
+  },
+  verifyOtpResend: {
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyOtpResendText: {
+    color: '#2563eb',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  verifyOtpActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  verifyOtpCancel: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyOtpCancelText: {
+    color: '#374151',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  verifyOtpConfirm: {
+    flex: 1.35,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#0B192C',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyOtpConfirmDisabled: {
+    backgroundColor: '#9ca3af',
+  },
+  verifyOtpConfirmText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+  },
 
   // Re-verify Card
   reverifyCard: {
