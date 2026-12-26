@@ -4,6 +4,7 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AppHeader from '../components/AppHeader';
+import { useLanguage } from '../context/LanguageContext';
 
 import HomeScreen from '../screens/HomeScreen';
 import RequestsScreen from '../screens/RequestsScreen';
@@ -13,6 +14,7 @@ import PackagesScreen from '../screens/PackagesScreen';
 const Tab = createMaterialTopTabNavigator();
 
 export default function DriverTabs() {
+  const { t } = useLanguage();
   const [isNavigating, setIsNavigating] = useState(false);
   const lastNavigationTime = useRef(0);
   const DEBOUNCE_DELAY = 600;
@@ -41,10 +43,10 @@ export default function DriverTabs() {
           tabPress: handleTabPress,
         }}
       >
-        <Tab.Screen name="HOME" component={HomeScreen} />
-        <Tab.Screen name="REQUESTS" component={RequestsScreen} />
-        <Tab.Screen name="TRIPS" component={TripsScreen} />
-        <Tab.Screen name="PACKAGES" component={PackagesScreen} />
+        <Tab.Screen name="HOME" component={HomeScreen} options={{ tabBarLabel: t('nav.home', 'Home') }} />
+        <Tab.Screen name="REQUESTS" component={RequestsScreen} options={{ tabBarLabel: t('nav.requests', 'Requests') }} />
+        <Tab.Screen name="TRIPS" component={TripsScreen} options={{ tabBarLabel: t('nav.trips', 'Trips') }} />
+        <Tab.Screen name="PACKAGES" component={PackagesScreen} options={{ tabBarLabel: t('nav.packages', 'Packages') }} />
       </Tab.Navigator>
     </SafeAreaView>
   );

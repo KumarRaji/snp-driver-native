@@ -22,6 +22,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
 import CustomAlert from '../components/CustomAlert';
+import { useLanguage } from '../context/LanguageContext';
 
 type RequestsTab = 'PENDING' | 'FREE_LISTING' | 'HISTORY';
 
@@ -36,6 +37,7 @@ const formatDateTime = (date: string) => {
 };
 
 const RequestsScreen = () => {
+  const { t } = useLanguage();
   const [tab, setTab] = useState<RequestsTab>('PENDING');
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
   const [historyRequests, setHistoryRequests] = useState<any[]>([]);
@@ -214,9 +216,9 @@ const RequestsScreen = () => {
       >
         <View style={styles.toggle}>
           {([
-            { id: 'PENDING', label: 'Package Requests' },
-            { id: 'FREE_LISTING', label: '📢 Free Listing' },
-            { id: 'HISTORY', label: 'History' },
+            { id: 'PENDING', label: t('requests.package', 'Package Requests') },
+            { id: 'FREE_LISTING', label: `📢 ${t('requests.free', 'Free Listing')}` },
+            { id: 'HISTORY', label: t('requests.history', 'History') },
           ] as { id: RequestsTab; label: string }[]).map((item) => (
             <TouchableOpacity
               key={item.id}
@@ -255,10 +257,10 @@ const RequestsScreen = () => {
                     <View style={styles.activeCheck}><Feather name="check" size={14} color="#059669" /></View>
                     <View style={styles.activeTextWrap}>
                       <Text style={styles.activeTitle}>
-                        Active Subscriptions ({activeSubscriptions.length})
+                        {t('requests.active', 'Active Subscriptions')} ({activeSubscriptions.length})
                       </Text>
                       <Text style={styles.activeSubtitle}>
-                        Receiving trips matching your active packages
+                        {t('requests.receiving', 'Receiving trips matching your active packages')}
                       </Text>
                       {activeSubscriptions.map((sub, index) => {
                         const maxDuties = sub.maxDuties ?? sub.plan?.maxDuties ?? 0;
@@ -296,7 +298,7 @@ const RequestsScreen = () => {
                   <View style={styles.greenDot} />
                 </View>
 
-                <Text style={styles.pendingHeading}>Pending Requests</Text>
+                <Text style={styles.pendingHeading}>{t('requests.pending', 'Pending Requests')}</Text>
                 {visiblePending.length === 0 ? (
                   <View style={styles.emptyBox}>
                     <Feather name="inbox" size={30} color="#9ca3af" />
@@ -344,8 +346,8 @@ const RequestsScreen = () => {
             <View style={styles.sectionHeader}>
               <View style={styles.sectionHeaderLeft}>
                 <View style={styles.freeTitleRow}>
-                  <Text style={styles.sectionTitle}>📢 Free Listing Rides</Text>
-                  <Text style={styles.openMarketplaceBadge}>Open Marketplace</Text>
+                  <Text style={styles.sectionTitle}>📢 {t('requests.free_title', 'Free Listing Rides')}</Text>
+                  <Text style={styles.openMarketplaceBadge}>{t('requests.open_marketplace', 'Open Marketplace')}</Text>
                 </View>
                 <Text style={styles.sectionSubtitle}>
                   Open rides available to all registered drivers. Pay the listing fee to unlock customer details and take the ride.
@@ -353,7 +355,7 @@ const RequestsScreen = () => {
               </View>
               <TouchableOpacity style={styles.refreshBtn} onPress={fetchFreeListing}>
                 <Feather name="refresh-cw" size={14} color="#0B192C" />
-                <Text style={styles.refreshText}>Refresh</Text>
+                <Text style={styles.refreshText}>{t('requests.refresh', 'Refresh')}</Text>
               </TouchableOpacity>
             </View>
             {loadingFreeListing ? (
@@ -361,9 +363,9 @@ const RequestsScreen = () => {
             ) : freeListingRides.length === 0 ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyIcon}>📢</Text>
-                <Text style={styles.emptyTitle}>No Free Listing Rides Right Now</Text>
+                <Text style={styles.emptyTitle}>{t('requests.no_free', 'No Free Listing Rides Right Now')}</Text>
                 <Text style={styles.emptySubtitle}>
-                  When new trips become available for open claim, they will appear here. Check back soon or click Refresh.
+                  {t('requests.no_free_description', 'When new trips become available for open claim, they will appear here. Check back soon or click Refresh.')}
                 </Text>
               </View>
             ) : freeListingRides.map((ride) => (
@@ -497,10 +499,10 @@ const RequestsScreen = () => {
                   })}
               </View>
             )}
-            <Text style={styles.historyHeading}>Request History</Text>
+            <Text style={styles.historyHeading}>{t('requests.request_history', 'Request History')}</Text>
             {historyRequests.length === 0 ? (
               <View style={styles.emptyBox}>
-                <Text style={styles.emptyTitle}>No request history</Text>
+                <Text style={styles.emptyTitle}>{t('requests.no_history', 'No request history')}</Text>
               </View>
             ) : historyRequests.map((request) => (
               <View key={request.id} style={styles.historyCard}>

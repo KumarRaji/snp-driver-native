@@ -17,11 +17,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { getProfile, getActiveSubscription, getPackageBills, handleLogoutIfRequired, getTrips, deleteAccount } from '../api/driverApi';
 import CustomAlert from '../components/CustomAlert';
+import { SUPPORTED_LANGUAGES, useLanguage } from '../context/LanguageContext';
 
 const BASE_URL = 'https://api.makecallsnp.com/api';
 
 const ProfileScreen = () => {
   const navigation = useNavigation<any>();
+  const { language, setLanguage, t } = useLanguage();
   const [profile, setProfile] = useState<any>(null);
   const [subscription, setSubscription] = useState<any>(null);
   const [activeSubscriptions, setActiveSubscriptions] = useState<any[]>([]);
@@ -41,6 +43,11 @@ const ProfileScreen = () => {
       if (language) setSelectedLanguage(language);
     });
   }, []);
+
+  useEffect(() => {
+    const option = SUPPORTED_LANGUAGES.find((item) => item.code === language);
+    if (option) setSelectedLanguage(option.englishName);
+  }, [language]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -232,7 +239,8 @@ const ProfileScreen = () => {
 
   const changeLanguage = async (language: string) => {
     setSelectedLanguage(language);
-    await AsyncStorage.setItem('selected-language', language);
+    const option = SUPPORTED_LANGUAGES.find((item) => item.englishName === language);
+    if (option) await setLanguage(option.code);
   };
   
 
@@ -576,7 +584,7 @@ const ProfileScreen = () => {
 
         {/* SETTINGS & LANGUAGE */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Settings & Language</Text>
+          <Text style={styles.sectionTitle}>{t('profile.settings', 'Settings & Language')}</Text>
           <View style={styles.languageChips}>
             {['English', 'Tamil', 'Hindi', 'Telugu', 'Kannada', 'Malayalam'].map((language) => (
               <TouchableOpacity
