@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
-const BASE_URL = 'https://drivemate.api.luisant.cloud/api';
+const BASE_URL = 'https://api.makecallsnp.com/api';
 let isLoggingOut = false;
 let consecutiveTokenFailures = 0;
 

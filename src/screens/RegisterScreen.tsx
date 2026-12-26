@@ -46,6 +46,7 @@ const RegisterScreen = () => {
         alternateMobile4: '',
         gpayNo: '',
         otp: '',
+        policeVerificationCertificateNo: '',
         policeVerificationExpiryDate: '',
     });
 
@@ -65,6 +66,22 @@ const RegisterScreen = () => {
         const mm = String(date.getMonth() + 1).padStart(2, '0');
         const yyyy = date.getFullYear();
         return `${dd}-${mm}-${yyyy}`;
+    };
+
+    const getToday = () => {
+        const today = new Date();
+        return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    };
+
+    const parseDate = (value: string) => {
+        const [dd, mm, yyyy] = value.split('-').map(Number);
+        return new Date(yyyy, mm - 1, dd);
+    };
+
+    const isPastDate = (value: string | Date) => {
+        const date = typeof value === 'string' ? parseDate(value) : value;
+        const normalizedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        return normalizedDate.getTime() < getToday().getTime();
     };
 
     const scrollRef = React.useRef<ScrollView>(null);
@@ -122,7 +139,7 @@ const RegisterScreen = () => {
             type: 'image/jpeg',
         } as any);
 
-        const res = await fetch(`${API_BASE_URL}/api/upload/file`, {
+        const res = await fetch('https://api.makecallsnp.com/api/upload/file', {
             method: 'POST',
             body: formData,
         });
@@ -142,32 +159,57 @@ const RegisterScreen = () => {
     };
 
     const sendOTP = async (): Promise<boolean> => {
+        const cleanPhone = form.phone.replace(/[^0-9]/g, '');
+        if (cleanPhone.length !== 10) {
+            showModal('Error', 'Phone number must be 10 digits');
+            return false;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
+
         try {
             const response = await fetch(`${API_BASE_URL}/api/auth/send-otp`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ phone: form.phone }),
+                headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ phone: cleanPhone }),
+                signal: controller.signal,
             });
 
             const text = await response.text();
+            let data: any = null;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                showModal('Error', 'Server returned an invalid response');
+                return false;
+            }
 
-            const data = JSON.parse(text);
-
-            if (response.ok) {
+            if (response.ok && (data.success === undefined || data.success === true)) {
                 return true;
             } else {
                 showModal('Error', data.message || `Failed to send OTP (${response.status})`);
                 return false;
             }
         } catch {
-            showModal('Error', 'Unable to send OTP');
+            showModal('Error', 'Unable to send OTP. Please check your connection and try again.');
             return false;
+        } finally {
+            clearTimeout(timeoutId);
         }
     };
 
     const handleCompleteRegistration = async () => {
         if (!form.name || !form.phone || !form.password || !form.permanentAddress) {
             showModal('Error', 'Please fill your personal details first');
+            return;
+        }
+        if (!form.policeVerificationExpiryDate) {
+            showModal('Error', 'Please select the police verification expiry date');
+            return;
+        }
+        if (isPastDate(form.policeVerificationExpiryDate)) {
+            showModal('Invalid Date', 'Police verification expiry date cannot be a past date');
             return;
         }
 
@@ -222,6 +264,18 @@ const RegisterScreen = () => {
             showModal('Error', 'Please complete the identification details');
             return;
         }
+        if (isPastDate(form.licenseExpiryDate)) {
+            showModal('Invalid Date', 'License expiry date cannot be a past date');
+            return;
+        }
+        if (!form.policeVerificationExpiryDate) {
+            showModal('Error', 'Please select the police verification expiry date');
+            return;
+        }
+        if (isPastDate(form.policeVerificationExpiryDate)) {
+            showModal('Invalid Date', 'Police verification expiry date cannot be a past date');
+            return;
+        }
 
         setLoading(true);
 
@@ -243,6 +297,7 @@ const RegisterScreen = () => {
                 panPhoto: urls.panPhoto || '',
                 aadharPhoto: urls.aadharPhoto || '',
                 policeVerificationPhoto: urls.policeVerificationPhoto || '',
+                policeVerificationCertificateNo: form.policeVerificationCertificateNo.trim(),
                 policeVerificationExpiryDate: form.policeVerificationExpiryDate,
             };
 
@@ -369,12 +424,21 @@ const RegisterScreen = () => {
             </TouchableOpacity>
             {showLicensePicker && (
                 <DateTimePicker
-                    value={form.licenseExpiryDate ? (() => { const [d,m,y] = form.licenseExpiryDate.split('-'); return new Date(+y, +m-1, +d); })() : new Date()}
+                    value={
+                        form.licenseExpiryDate && !isPastDate(form.licenseExpiryDate)
+                            ? parseDate(form.licenseExpiryDate)
+                            : getToday()
+                    }
                     mode="date"
                     display="default"
+                    minimumDate={getToday()}
                     onChange={(_, date) => {
                         setShowLicensePicker(false);
-                        if (date) updateFormField('licenseExpiryDate', formatDate(date));
+                        if (date && !isPastDate(date)) {
+                            updateFormField('licenseExpiryDate', formatDate(date));
+                        } else if (date) {
+                            showModal('Invalid Date', 'License expiry date cannot be a past date');
+                        }
                     }}
                 />
             )}
@@ -423,14 +487,29 @@ const RegisterScreen = () => {
             </TouchableOpacity>
             {showPolicePicker && (
                 <DateTimePicker
-                    value={form.policeVerificationExpiryDate ? (() => { const [d,m,y] = form.policeVerificationExpiryDate.split('-'); return new Date(+y, +m-1, +d); })() : new Date()}
+                    value={
+                        form.policeVerificationExpiryDate && !isPastDate(form.policeVerificationExpiryDate)
+                            ? parseDate(form.policeVerificationExpiryDate)
+                            : getToday()
+                    }
                     mode="date"
                     display="default"
+                    minimumDate={getToday()}
                     onChange={(_, date) => {
                         setShowPolicePicker(false);
-                        if (date) updateFormField('policeVerificationExpiryDate', formatDate(date));
+                        if (date && !isPastDate(date)) {
+                            updateFormField('policeVerificationExpiryDate', formatDate(date));
+                        } else if (date) {
+                            showModal('Invalid Date', 'Police verification expiry date cannot be a past date');
+                        }
                     }}
                 />
+            )}
+            {renderTextField(
+                'policeVerificationCertificateNo',
+                'Police Verification Certificate No',
+                'e.g. POL-VER-2026-XXXX',
+                { autoCapitalize: 'characters' }
             )}
         </View>
     );
@@ -476,8 +555,8 @@ const RegisterScreen = () => {
 
     const isStepValid = () => {
         if (step === 1) return !!(form.name && form.phone.length === 10 && form.password && form.permanentAddress && (sameAddress || form.currentAddress));
-        if (step === 2) return !!(form.aadharNo.length === 12 && form.licenseNo && form.licenseExpiryDate);
-        if (step === 3) return !!(form.policeVerificationExpiryDate);
+        if (step === 2) return !!(form.aadharNo.length === 12 && form.licenseNo && form.licenseExpiryDate && !isPastDate(form.licenseExpiryDate));
+        if (step === 3) return !!(form.policeVerificationExpiryDate && !isPastDate(form.policeVerificationExpiryDate));
         if (step === 4) return form.otp.length === 6;
         return false;
     };
@@ -504,6 +583,10 @@ const RegisterScreen = () => {
         if (step === 2) {
             if (!form.aadharNo || !form.licenseNo || !form.licenseExpiryDate) {
                 showModal('Error', 'Please fill the required identification fields');
+                return;
+            }
+            if (isPastDate(form.licenseExpiryDate)) {
+                showModal('Invalid Date', 'License expiry date cannot be a past date');
                 return;
             }
 

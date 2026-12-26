@@ -19,7 +19,7 @@ import { Feather } from '@expo/vector-icons';
 import AppHeader from '../components/AppHeader';
 import CustomAlert from '../components/CustomAlert';
 
-const BASE_URL = 'https://drivemate.api.luisant.cloud/api';
+const BASE_URL = 'https://api.makecallsnp.com/api';
 
 const EditProfileScreen = () => {
   const navigation = useNavigation<any>();

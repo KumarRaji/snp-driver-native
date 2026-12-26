@@ -18,7 +18,7 @@ import Svg, { Path } from 'react-native-svg';
 import { getProfile, getActiveSubscription, handleLogoutIfRequired, getTrips, deleteAccount } from '../api/driverApi';
 import CustomAlert from '../components/CustomAlert';
 
-const BASE_URL = 'https://drivemate.api.luisant.cloud/api';
+const BASE_URL = 'https://api.makecallsnp.com/api';
 
 const ProfileScreen = () => {
   const navigation = useNavigation<any>();
