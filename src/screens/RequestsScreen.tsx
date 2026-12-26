@@ -342,9 +342,14 @@ const RequestsScreen = () => {
         {tab === 'FREE_LISTING' && (
           <>
             <View style={styles.sectionHeader}>
-              <View>
-                <Text style={styles.sectionTitle}>📢 Free Listing Rides</Text>
-                <Text style={styles.sectionSubtitle}>Open rides available to registered drivers</Text>
+              <View style={styles.sectionHeaderLeft}>
+                <View style={styles.freeTitleRow}>
+                  <Text style={styles.sectionTitle}>📢 Free Listing Rides</Text>
+                  <Text style={styles.openMarketplaceBadge}>Open Marketplace</Text>
+                </View>
+                <Text style={styles.sectionSubtitle}>
+                  Open rides available to all registered drivers. Pay the listing fee to unlock customer details and take the ride.
+                </Text>
               </View>
               <TouchableOpacity style={styles.refreshBtn} onPress={fetchFreeListing}>
                 <Feather name="refresh-cw" size={14} color="#0B192C" />
@@ -357,7 +362,9 @@ const RequestsScreen = () => {
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyIcon}>📢</Text>
                 <Text style={styles.emptyTitle}>No Free Listing Rides Right Now</Text>
-                <Text style={styles.emptySubtitle}>Check back soon or tap Refresh.</Text>
+                <Text style={styles.emptySubtitle}>
+                  When new trips become available for open claim, they will appear here. Check back soon or click Refresh.
+                </Text>
               </View>
             ) : freeListingRides.map((ride) => (
               <View key={ride.id} style={styles.requestCard}>
@@ -365,6 +372,7 @@ const RequestsScreen = () => {
                   <View style={styles.freeBadges}>
                     <Text style={styles.freeBadge}>📢 FREE LISTING</Text>
                     {ride.serviceType && <Text style={styles.serviceBadgeSmall}>{ride.serviceType}</Text>}
+                    {ride.tripType && <Text style={styles.tripTypeBadge}>{ride.tripType}</Text>}
                   </View>
                   <View style={styles.unlockFee}>
                     <Text style={styles.unlockFeeLabel}>UNLOCK FEE</Text>
@@ -372,18 +380,27 @@ const RequestsScreen = () => {
                   </View>
                 </View>
                 <View style={styles.freeDateRow}>
-                  <Text style={styles.dateText}>📅 {formatDateTime(ride.startDateTime)}</Text>
-                  <Text style={styles.tripEarnings}>₹{ride.estimateAmount || 0}</Text>
+                  <View style={styles.freeDateBlock}>
+                    <Text style={styles.dateText}>📅 {formatDateTime(ride.startDateTime)}</Text>
+                    {ride.duration && <Text style={styles.durationText}>Duration: {ride.duration}</Text>}
+                  </View>
+                  <View style={styles.earningsWrap}>
+                    <Text style={styles.earningsLabel}>TRIP EARNINGS</Text>
+                    <Text style={styles.tripEarnings}>₹{ride.estimateAmount || 0}</Text>
+                  </View>
                 </View>
                 {renderRoute(ride)}
                 {ride.isUnlocked ? (
                   <View style={styles.unlockedBox}>
-                    <Text style={styles.unlockedTitle}>✓ Unlocked & Claimed by You</Text>
+                    <View style={styles.unlockedHeader}>
+                      <Text style={styles.unlockedTitle}>✓ Unlocked & Claimed by You</Text>
+                      <Text style={styles.activeBadgeSmall}>ACTIVE</Text>
+                    </View>
                     <Text style={styles.customerName}>Customer: {ride.customer?.name}</Text>
                     <Text style={styles.customerPhone}>Phone: {ride.customer?.phone}</Text>
                     <View style={styles.contactRow}>
                       <TouchableOpacity style={styles.callBtn} onPress={() => Linking.openURL(`tel:${ride.customer?.phone}`)}>
-                        <Text style={styles.contactBtnText}>📞 Call</Text>
+                        <Text style={styles.contactBtnText}>📞 Call Customer</Text>
                       </TouchableOpacity>
                       <TouchableOpacity style={styles.whatsappBtn} onPress={() => openWhatsApp(ride.customer?.phone)}>
                         <Text style={styles.contactBtnText}>💬 WhatsApp</Text>
@@ -392,10 +409,15 @@ const RequestsScreen = () => {
                   </View>
                 ) : (
                   <View style={styles.lockedBox}>
-                    <Text style={styles.lockedTitle}>Customer: {ride.customer?.name || 'Customer'}</Text>
-                    <Text style={styles.lockedPhone}>🔒 •••••••••• (Hidden)</Text>
+                    <View style={styles.lockedHeader}>
+                      <View>
+                        <Text style={styles.lockedTitle}>Customer: {ride.customer?.name || 'Customer'}</Text>
+                        <Text style={styles.lockedPhone}>🔒 •••••••••• (Hidden)</Text>
+                      </View>
+                      <Text style={styles.lockedBadge}>Locked</Text>
+                    </View>
                     <Text style={styles.lockedHint}>
-                      Contact details unlock after paying the ₹{ride.freeListingFee || 0} fee.
+                      Full contact number, pickup address and direct chat unlock immediately after paying the ₹{ride.freeListingFee || 0} unlock fee.
                     </Text>
                   </View>
                 )}
@@ -417,6 +439,64 @@ const RequestsScreen = () => {
 
         {tab === 'HISTORY' && (
           <>
+            {activeSubscriptions.some((sub) =>
+              (sub.excessPerRide || sub.plan?.excessAmountPerRide || 0) > 0 ||
+              (sub.excessDue || 0) > 0
+            ) && (
+              <View style={styles.ledgerCard}>
+                <Text style={styles.ledgerTitle}>Excess Amount Ledger</Text>
+                <Text style={styles.ledgerSubtitle}>Per-ride excess amount summary for your active packages</Text>
+                {activeSubscriptions
+                  .filter((sub) =>
+                    (sub.excessPerRide || sub.plan?.excessAmountPerRide || 0) > 0 ||
+                    (sub.excessDue || 0) > 0
+                  )
+                  .map((sub, index) => {
+                    const rate = sub.excessPerRide ?? sub.plan?.excessAmountPerRide ?? 0;
+                    const rides = sub.dutiesCompleted || 0;
+                    const total = sub.totalExcess ?? rides * rate;
+                    const paid = sub.excessPaid ?? sub.commissionPaid ?? 0;
+                    const due = sub.excessDue ?? Math.max(0, total - paid);
+
+                    return (
+                      <View key={sub.id || index} style={styles.ledgerItem}>
+                        <View style={styles.ledgerItemHeader}>
+                          <View style={styles.ledgerPackage}>
+                            <Text style={styles.ledgerPackageName}>{sub.plan?.name || sub.name || 'Package'}</Text>
+                            {sub.plan?.category && (
+                              <Text style={styles.ledgerCategory}>{sub.plan.category}</Text>
+                            )}
+                          </View>
+                          <Text style={due > 0 ? styles.ledgerDueBadge : styles.ledgerSettledBadge}>
+                            {due > 0 ? `₹${Math.round(due)} Due` : '✓ All Settled'}
+                          </Text>
+                        </View>
+                        <View style={styles.ledgerStats}>
+                          <View style={styles.ledgerStat}>
+                            <Text style={styles.ledgerStatLabel}>EXCESS / RIDE</Text>
+                            <Text style={styles.ledgerStatValue}>
+                              {rate > 0 ? `₹${rate}` : total > 0 ? 'As recorded' : '—'}
+                            </Text>
+                          </View>
+                          <View style={styles.ledgerStat}>
+                            <Text style={styles.ledgerStatLabel}>TOTAL ({rides} RIDES)</Text>
+                            <Text style={styles.ledgerStatValue}>₹{Math.round(total)}</Text>
+                          </View>
+                          <View style={styles.ledgerStat}>
+                            <Text style={styles.ledgerStatLabel}>PAID TO ADMIN</Text>
+                            <Text style={[styles.ledgerStatValue, styles.ledgerPaid]}>₹{Math.round(paid)}</Text>
+                          </View>
+                        </View>
+                        {due > 0 && (
+                          <Text style={styles.ledgerOutstanding}>
+                            Outstanding ₹{Math.round(due)} excess amount to be settled at Admin office
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })}
+              </View>
+            )}
             <Text style={styles.historyHeading}>Request History</Text>
             {historyRequests.length === 0 ? (
               <View style={styles.emptyBox}>
@@ -434,7 +514,15 @@ const RequestsScreen = () => {
                   </View>
                   <View style={[
                     styles.statusBadge,
-                    request.status === 'ACCEPTED' ? styles.accepted : request.status === 'EXPIRED' ? styles.expired : styles.rejected,
+                    request.status === 'ACCEPTED'
+                      ? styles.accepted
+                      : request.status === 'EXPIRED'
+                        ? styles.expired
+                        : request.status === 'ALLOCATED TO ANOTHER'
+                          ? styles.allocated
+                          : request.status === 'PENDING'
+                            ? styles.pending
+                            : styles.rejected,
                   ]}>
                     <Text style={styles.statusText}>{request.status}</Text>
                   </View>
@@ -464,17 +552,20 @@ const RequestsScreen = () => {
             </View>
             <Text style={styles.modalLabel}>Select Payment Method</Text>
             {([
-              { id: 'UPI', label: 'UPI / GPay / PhonePe / Paytm' },
-              { id: 'ONLINE', label: 'Online Card / NetBanking' },
-              { id: 'CASH', label: 'Office Settlement / Post-Trip' },
-            ] as { id: 'UPI' | 'ONLINE' | 'CASH'; label: string }[]).map((option) => (
+              { id: 'UPI', label: 'UPI / GPay / PhonePe / Paytm', description: 'Instant Unlock via UPI' },
+              { id: 'ONLINE', label: 'Online Card / NetBanking', description: 'Instant Gateway payment' },
+              { id: 'CASH', label: 'Office Settlement / Post-Trip', description: 'Settle at office' },
+            ] as { id: 'UPI' | 'ONLINE' | 'CASH'; label: string; description: string }[]).map((option) => (
               <TouchableOpacity
                 key={option.id}
                 style={[styles.paymentOption, claimPaymentMethod === option.id && styles.paymentOptionActive]}
                 onPress={() => setClaimPaymentMethod(option.id)}
               >
                 <View style={[styles.radio, claimPaymentMethod === option.id && styles.radioActive]} />
-                <Text style={styles.paymentOptionText}>{option.label}</Text>
+                <View>
+                  <Text style={styles.paymentOptionText}>{option.label}</Text>
+                  <Text style={styles.paymentOptionDescription}>{option.description}</Text>
+                </View>
               </TouchableOpacity>
             ))}
             {claimPaymentMethod === 'UPI' && (
@@ -613,34 +704,62 @@ const styles = StyleSheet.create({
   declineBtn: { flex: 1, backgroundColor: '#e5e7eb', paddingVertical: 15, borderRadius: 14, alignItems: 'center' },
   acceptBtn: { flex: 1, backgroundColor: '#0B192C', paddingVertical: 15, borderRadius: 14, alignItems: 'center' },
   acceptText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10, gap: 8 },
+  sectionHeaderLeft: { flex: 1, minWidth: 0 },
+  freeTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   sectionTitle: { fontSize: 19, fontWeight: '900', color: '#111827' },
-  sectionSubtitle: { fontSize: 13, color: '#6b7280', marginTop: 4 },
-  refreshBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f3f4f6', gap: 6, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10 },
+  sectionSubtitle: { width: '100%', fontSize: 13, lineHeight: 18, color: '#6b7280', marginTop: 4 },
+  openMarketplaceBadge: { backgroundColor: '#fef3c7', color: '#78350f', borderWidth: 1, borderColor: '#fcd34d', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, fontSize: 9, fontWeight: '900', overflow: 'hidden' },
+  refreshBtn: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: '#f3f4f6', gap: 6, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10 },
   refreshText: { color: '#0B192C', fontSize: 12, fontWeight: '800' },
-  freeTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  freeBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, flex: 1 },
+  freeTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
+  freeBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 6, flex: 1, minWidth: 0 },
   freeBadge: { backgroundColor: '#fef3c7', color: '#92400e', borderWidth: 1, borderColor: '#fcd34d', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, fontSize: 11, fontWeight: '900', overflow: 'hidden' },
   serviceBadgeSmall: { backgroundColor: '#eff6ff', color: '#1d4ed8', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, fontSize: 11, fontWeight: '800', overflow: 'hidden' },
-  unlockFee: { alignItems: 'flex-end' },
+  tripTypeBadge: { backgroundColor: '#f3f4f6', color: '#374151', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, fontSize: 10, fontWeight: '700', overflow: 'hidden' },
+  unlockFee: { width: 92, alignItems: 'flex-end', marginLeft: 4 },
   unlockFeeLabel: { color: '#9ca3af', fontSize: 9, fontWeight: '800' },
-  unlockFeeValue: { color: '#78350f', backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, fontSize: 15, fontWeight: '900', marginTop: 3, overflow: 'hidden' },
-  freeDateRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', paddingBottom: 8 },
+  unlockFeeValue: { minWidth: 72, textAlign: 'center', color: '#78350f', backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, fontSize: 15, fontWeight: '900', marginTop: 3, overflow: 'hidden' },
+  freeDateRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginTop: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', paddingBottom: 10 },
+  freeDateBlock: { flex: 1, minWidth: 0, paddingRight: 6 },
+  earningsWrap: { alignItems: 'flex-end', flexShrink: 0, paddingLeft: 6 },
+  earningsLabel: { color: '#9ca3af', fontSize: 8, fontWeight: '900' },
+  durationText: { color: '#9ca3af', fontSize: 11, marginTop: 4 },
   tripEarnings: { color: '#059669', fontSize: 24, fontWeight: '900' },
   unlockedBox: { backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 12, padding: 12, marginTop: 10 },
-  unlockedTitle: { color: '#047857', fontWeight: '800', fontSize: 14 },
+  unlockedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  unlockedTitle: { flex: 1, color: '#047857', fontWeight: '800', fontSize: 14 },
+  activeBadgeSmall: { backgroundColor: '#a7f3d0', color: '#065f46', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, fontSize: 9, fontWeight: '900', overflow: 'hidden' },
   customerName: { color: '#111827', fontWeight: '800', fontSize: 15, marginTop: 10 },
   customerPhone: { color: '#374151', fontSize: 14, marginTop: 4, fontFamily: 'monospace' },
   contactRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  callBtn: { flex: 1, backgroundColor: '#059669', paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
-  whatsappBtn: { flex: 1, backgroundColor: '#25D366', paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
-  contactBtnText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  callBtn: { flex: 1, minWidth: 0, backgroundColor: '#059669', paddingVertical: 11, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  whatsappBtn: { flex: 1, minWidth: 0, backgroundColor: '#25D366', paddingVertical: 11, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  contactBtnText: { color: '#fff', fontWeight: '800', fontSize: 12, textAlign: 'center' },
   lockedBox: { backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, padding: 12, marginTop: 10 },
+  lockedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   lockedTitle: { color: '#374151', fontWeight: '700', fontSize: 14 },
   lockedPhone: { color: '#9ca3af', fontFamily: 'monospace', fontSize: 13, marginTop: 6 },
+  lockedBadge: { backgroundColor: '#fef3c7', color: '#92400e', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, fontSize: 9, fontWeight: '900', overflow: 'hidden' },
   lockedHint: { color: '#6b7280', fontSize: 13, lineHeight: 18, marginTop: 10, fontStyle: 'italic' },
   unlockBtn: { backgroundColor: '#0B192C', paddingVertical: 15, borderRadius: 14, alignItems: 'center', marginTop: 12 },
   unlockBtnText: { color: '#fff', fontWeight: '900', fontSize: 15 },
+  ledgerCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#f3f4f6', borderRadius: 16, padding: 16, marginBottom: 14 },
+  ledgerTitle: { color: '#111827', fontSize: 16, fontWeight: '900' },
+  ledgerSubtitle: { color: '#6b7280', fontSize: 12, marginTop: 4, marginBottom: 12 },
+  ledgerItem: { backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, padding: 12, marginTop: 8 },
+  ledgerItemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', borderBottomWidth: 1, borderBottomColor: '#e5e7eb', paddingBottom: 10, marginBottom: 10 },
+  ledgerPackage: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, flex: 1, marginRight: 6 },
+  ledgerPackageName: { color: '#111827', fontSize: 13, fontWeight: '900' },
+  ledgerCategory: { backgroundColor: '#e5e7eb', color: '#374151', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, fontSize: 9, fontWeight: '900', textTransform: 'uppercase', overflow: 'hidden' },
+  ledgerDueBadge: { backgroundColor: '#ffedd5', color: '#9a3412', borderWidth: 1, borderColor: '#fed7aa', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 12, fontSize: 9, fontWeight: '900', overflow: 'hidden' },
+  ledgerSettledBadge: { backgroundColor: '#d1fae5', color: '#065f46', borderWidth: 1, borderColor: '#a7f3d0', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 12, fontSize: 9, fontWeight: '900', overflow: 'hidden' },
+  ledgerStats: { flexDirection: 'row', gap: 6 },
+  ledgerStat: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: '#f3f4f6', borderRadius: 8, alignItems: 'center', paddingHorizontal: 4, paddingVertical: 8 },
+  ledgerStatLabel: { color: '#9ca3af', fontSize: 8, fontWeight: '900', textAlign: 'center' },
+  ledgerStatValue: { color: '#374151', fontSize: 12, fontWeight: '900', marginTop: 4, textAlign: 'center' },
+  ledgerPaid: { color: '#059669' },
+  ledgerOutstanding: { backgroundColor: '#fff7ed', color: '#c2410c', borderWidth: 1, borderColor: '#fed7aa', borderRadius: 8, fontSize: 10, fontWeight: '700', textAlign: 'center', marginTop: 10, paddingVertical: 8, paddingHorizontal: 6 },
   historyHeading: { fontSize: 19, fontWeight: '900', color: '#111827', marginBottom: 4 },
   historyCard: { backgroundColor: '#fff', padding: 18, borderRadius: 14, marginTop: 12, borderWidth: 1, borderColor: '#e5e7eb' },
   historyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
@@ -649,6 +768,8 @@ const styles = StyleSheet.create({
   accepted: { backgroundColor: '#dcfce7' },
   rejected: { backgroundColor: '#fee2e2' },
   expired: { backgroundColor: '#ffedd5' },
+  allocated: { backgroundColor: '#ede9fe' },
+  pending: { backgroundColor: '#f3f4f6' },
   statusText: { fontSize: 11, fontWeight: '900', color: '#374151' },
   priceBlack: { fontSize: 21, fontWeight: '900', marginTop: 6, color: '#111827' },
   type: { backgroundColor: '#e0e7ff', alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, marginTop: 7, fontSize: 11, fontWeight: '700', color: '#3730a3', overflow: 'hidden' },
@@ -666,6 +787,7 @@ const styles = StyleSheet.create({
   radio: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#9ca3af', marginRight: 8 },
   radioActive: { borderColor: '#0B192C', backgroundColor: '#0B192C' },
   paymentOptionText: { color: '#111827', fontSize: 14, fontWeight: '700' },
+  paymentOptionDescription: { color: '#6b7280', fontSize: 11, marginTop: 2 },
   upiBox: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 10, alignItems: 'center', padding: 10, marginTop: 4 },
   upiLabel: { color: '#1e40af', fontSize: 10, fontWeight: '800' },
   upiId: { color: '#111827', backgroundColor: '#fff', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, marginTop: 4, fontFamily: 'monospace', fontWeight: '900' },
