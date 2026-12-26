@@ -203,6 +203,8 @@ export const purchaseSubscription = (planId: string, paymentMethod: string) =>
 
 export const getActiveSubscription = () => apiCall(`${BASE_URL}/subscriptions/driver`);
 
+export const getPackageBills = () => apiCall(`${BASE_URL}/subscriptions/driver/bills`);
+
 // 📋 Driver Bookings
 export const getDriverBookings = () => apiCall(`${BASE_URL}/bookings/driver-bookings`);
 

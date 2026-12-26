@@ -44,6 +44,7 @@ const EditProfileScreen = () => {
     alternateMobile3: profile.alternateMobile3 || '',
     alternateMobile4: profile.alternateMobile4 || '',
     gpayNo: profile.gpayNo || profile.phonepeNo || '',
+    languagesKnown: profile.languagesKnown || [],
     password: ''
   });
 
@@ -212,6 +213,29 @@ const EditProfileScreen = () => {
           </View>
         ))}
 
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Languages Known</Text>
+          <View style={styles.languageChips}>
+            {['Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Hindi', 'English', 'Marathi', 'Bengali', 'Gujarati', 'Odia', 'Punjabi', 'Urdu'].map((language) => {
+              const selected = form.languagesKnown.includes(language);
+              return (
+                <TouchableOpacity
+                  key={language}
+                  style={[styles.languageChip, selected && styles.languageChipActive]}
+                  onPress={() => setForm((prev) => ({
+                    ...prev,
+                    languagesKnown: selected
+                      ? prev.languagesKnown.filter((item: string) => item !== language)
+                      : [...prev.languagesKnown, language],
+                  }))}
+                >
+                  <Text style={[styles.languageChipText, selected && styles.languageChipTextActive]}>{language}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Image Uploads */}
         <Text style={[styles.label, { marginTop: 10 }]}>Upload Documents</Text>
         <View style={styles.uploadGrid}>
@@ -335,6 +359,30 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   saveText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
+  languageChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  languageChip: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  languageChipActive: {
+    backgroundColor: '#0B192C',
+    borderColor: '#0B192C',
+  },
+  languageChipText: {
+    color: '#444',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  languageChipTextActive: {
+    color: '#fff',
+  },
   
   uploadGrid: {
     flexDirection: 'row',

@@ -15,7 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import AppHeader from '../components/AppHeader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { getProfile, getActiveSubscription, handleLogoutIfRequired, getTrips, deleteAccount } from '../api/driverApi';
+import { getProfile, getActiveSubscription, getPackageBills, handleLogoutIfRequired, getTrips, deleteAccount } from '../api/driverApi';
 import CustomAlert from '../components/CustomAlert';
 
 const BASE_URL = 'https://api.makecallsnp.com/api';
@@ -24,7 +24,10 @@ const ProfileScreen = () => {
   const navigation = useNavigation<any>();
   const [profile, setProfile] = useState<any>(null);
   const [subscription, setSubscription] = useState<any>(null);
+  const [activeSubscriptions, setActiveSubscriptions] = useState<any[]>([]);
+  const [packageBills, setPackageBills] = useState<any[]>([]);
   const [trips, setTrips] = useState<any[]>([]);
+  const [selectedLanguage, setSelectedLanguage] = useState('English');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [alertInfo, setAlertInfo] = useState({ visible: false, title: '', message: '', type: 'info' as const, buttons: [] as any[] });
@@ -34,6 +37,9 @@ const ProfileScreen = () => {
 
   useEffect(() => {
     fetchProfile();
+    AsyncStorage.getItem('selected-language').then((language) => {
+      if (language) setSelectedLanguage(language);
+    });
   }, []);
 
   const onRefresh = async () => {
@@ -53,9 +59,20 @@ const ProfileScreen = () => {
       const tripsData = await getTrips();
       if (await handleLogoutIfRequired(tripsData, navigation)) return;
 
+      const billsData = await getPackageBills();
+      if (await handleLogoutIfRequired(billsData, navigation)) return;
+
       setProfile(data?.user || data);
       setSubscription(subData);
       setTrips(tripsData?.trips || tripsData?.bookings || []);
+      setActiveSubscriptions(
+        subData?.activeSubscriptions && Array.isArray(subData.activeSubscriptions)
+          ? subData.activeSubscriptions
+          : subData?.plan
+            ? [subData]
+            : []
+      );
+      setPackageBills(Array.isArray(billsData?.bills) ? billsData.bills : []);
     } catch {
     } finally {
       setLoading(false);
@@ -189,6 +206,33 @@ const ProfileScreen = () => {
       ],
       'warning'
     );
+  };
+
+  const excessHistory = trips
+    .filter((trip) => trip.status === 'COMPLETED')
+    .map((trip) => ({
+      id: trip.id,
+      from: trip.pickupLocation || 'Pickup',
+      to: trip.dropLocation || 'Drop',
+      amount: Number(trip.excessAmount ?? trip.adminCommission ?? 0),
+      date: trip.completedAt || trip.actualStartTime,
+    }))
+    .filter((entry) => entry.amount > 0)
+    .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+
+  const totalExcess = excessHistory.reduce((sum, entry) => sum + entry.amount, 0);
+  const languagesKnown = profile?.languagesKnown || [];
+
+  const formatPackageDate = (value: string | null | undefined) => {
+    if (!value) return '--';
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '--';
+    return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  const changeLanguage = async (language: string) => {
+    setSelectedLanguage(language);
+    await AsyncStorage.setItem('selected-language', language);
   };
   
 
@@ -342,66 +386,88 @@ const ProfileScreen = () => {
 
         {/* SUBSCRIPTION */}
         <View style={styles.card}>
-          <View style={[styles.infoRow, !subscription?.plan && { justifyContent: 'center', marginBottom: 6 }]}>
-            <Text style={styles.label}>
-              {subscription?.plan ? 'Current Plan' : 'No Active Plan'}
-            </Text>
-            {subscription?.plan && (
-              <View style={styles.paymentBadge}>
-                <Text style={styles.paymentBadgeText}>{subscription.paymentMethod}</Text>
-              </View>
-            )}
+          <View style={styles.menuHeader}>
+            <Text style={styles.sectionTitle}>Active Packages ({activeSubscriptions.length})</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('DriverTabs', { screen: 'PACKAGES' })}>
+              <Text style={styles.menuAction}>+ Add Package</Text>
+            </TouchableOpacity>
           </View>
-
-          {subscription?.plan ? (
-            <>
-              <Text style={[styles.value, { marginTop: 4 }]}>
-                {subscription.plan.name}
-              </Text>
-
-              {/* 🔥 DAYS LEFT & DUTIES LEFT BADGES */}
-              {getDaysLeft() !== null && (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    marginTop: 10,
-                    alignItems: 'center',
-                  }}
-                >
-                  <View style={styles.daysBadge}>
-                    <Text style={styles.daysText}>
-                      {getDaysLeft()} days left
-                    </Text>
-                  </View>
-
-                  {getDutiesLeft() !== null && (
-                    <View style={styles.dutiesBadge}>
-                      <Text style={styles.dutiesText}>
-                        {getDutiesLeft()} duties left
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              )}
-            </>
-          ) : (
+          {activeSubscriptions.length === 0 ? (
             <View>
-              <View style={styles.noPlanContainer}>
-                <View style={styles.warningIconCircle}>
-                  <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <Path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                  </Svg>
-                </View>
-                <Text style={[styles.noPlanText, { flex: 1 }]}>You don't have any current plan</Text>
-              </View>
-              <TouchableOpacity 
-                style={styles.planBtn}
+              <Text style={styles.emptyText}>No active package</Text>
+              <TouchableOpacity
+                style={[styles.planBtn, { marginTop: 10 }]}
                 onPress={() => navigation.navigate('DriverTabs', { screen: 'PACKAGES' })}
               >
                 <Text style={styles.planBtnText}>Make Plan</Text>
               </TouchableOpacity>
             </View>
-          )}
+          ) : activeSubscriptions.map((item, index) => {
+            const daysLeft = item.endDate
+              ? Math.max(0, Math.ceil((new Date(item.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+              : 0;
+            const maxDuties = item.maxDuties ?? item.plan?.maxDuties ?? 0;
+            const dutiesLeft = maxDuties > 0 ? Math.max(0, maxDuties - (item.dutiesCompleted || 0)) : null;
+            return (
+              <View key={item.id || index} style={[styles.optionRow, index > 0 && styles.optionDivider]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.optionTitle}>{item.plan?.name || 'Driver Package'}</Text>
+                  <Text style={styles.optionSubtext}>
+                    {formatPackageDate(item.startDate)} - {formatPackageDate(item.endDate)}
+                  </Text>
+                  <View style={styles.pillRow}>
+                    <Text style={styles.greenPill}>{daysLeft} days left</Text>
+                    {dutiesLeft !== null && <Text style={styles.purplePill}>{dutiesLeft} duties left</Text>}
+                  </View>
+                </View>
+                <Text style={styles.optionBadge}>{item.paymentMethod || 'N/A'}</Text>
+              </View>
+            );
+          })}
+        </View>
+
+        {/* PACKAGE BILLS */}
+        <View style={styles.card}>
+          <View style={styles.menuHeader}>
+            <Text style={styles.sectionTitle}>Package Bills ({packageBills.length})</Text>
+          </View>
+          {packageBills.length === 0 ? (
+            <Text style={styles.emptyText}>No package bills</Text>
+          ) : packageBills.map((bill) => (
+            <View key={bill.id} style={styles.optionRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>{bill.plan?.name || 'Driver Package'}</Text>
+                <Text style={styles.optionSubtext}>
+                  {bill.billNumber || `REC-${String(bill.id || '').slice(-4).toUpperCase()}`} · {formatPackageDate(bill.startDate)}
+                </Text>
+              </View>
+              <Text style={styles.optionAmount}>
+                ₹{Number(bill.paidAmount ?? bill.amount ?? 0).toLocaleString('en-IN')}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        {/* EXCESS AMOUNT HISTORY */}
+        <View style={styles.card}>
+          <View style={styles.menuHeader}>
+            <Text style={styles.sectionTitle}>Excess Amount History</Text>
+            <Text style={styles.optionSubtext}>{excessHistory.length} ride(s)</Text>
+          </View>
+          <View style={styles.excessTotal}>
+            <Text style={styles.excessLabel}>Total Excess</Text>
+            <Text style={styles.excessAmount}>₹{Math.round(totalExcess)}</Text>
+          </View>
+          {excessHistory.length === 0 ? (
+            <Text style={styles.emptyText}>No excess amount recorded yet</Text>
+          ) : excessHistory.map((entry) => (
+            <View key={entry.id} style={styles.optionRow}>
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={2} style={styles.optionTitle}>{entry.from} → {entry.to}</Text>
+              </View>
+              <Text style={styles.excessAmount}>₹{Math.round(entry.amount)}</Text>
+            </View>
+          ))}
         </View>
 
         {/* DOCUMENTS */}
@@ -424,6 +490,20 @@ const ProfileScreen = () => {
             <Text style={styles.label}>Permanent Address</Text>
             <Text style={styles.rowValue}>{profile?.permanentAddress || 'Not set'}</Text>
           </View>
+        </View>
+
+        {/* LANGUAGES KNOWN */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Languages Known</Text>
+          {languagesKnown.length === 0 ? (
+            <Text style={styles.emptyText}>No languages added</Text>
+          ) : (
+            <View style={styles.languageChips}>
+              {languagesKnown.map((language: string) => (
+                <Text key={language} style={styles.languageChip}>{language}</Text>
+              ))}
+            </View>
+          )}
         </View>
 
         {/* PAYMENT */}
@@ -492,6 +572,24 @@ const ProfileScreen = () => {
             ))}
           </View>
           <Text style={styles.uploadNote}>Note: Document uploaded successfully. Admin will verify it shortly.</Text>
+        </View>
+
+        {/* SETTINGS & LANGUAGE */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Settings & Language</Text>
+          <View style={styles.languageChips}>
+            {['English', 'Tamil', 'Hindi', 'Telugu', 'Kannada', 'Malayalam'].map((language) => (
+              <TouchableOpacity
+                key={language}
+                style={[styles.languageOption, selectedLanguage === language && styles.languageOptionActive]}
+                onPress={() => changeLanguage(language)}
+              >
+                <Text style={[styles.languageOptionText, selectedLanguage === language && styles.languageOptionTextActive]}>
+                  {language}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         {/* Delete Account Button at Bottom */}
@@ -819,5 +917,128 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  menuHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  menuAction: {
+    color: '#2563eb',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  emptyText: {
+    color: '#888',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  optionDivider: {
+    borderTopWidth: 1,
+    borderTopColor: '#eee',
+  },
+  optionTitle: {
+    color: '#111',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  optionSubtext: {
+    color: '#777',
+    fontSize: 11,
+    marginTop: 3,
+  },
+  optionBadge: {
+    color: '#2563eb',
+    backgroundColor: '#eff6ff',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  optionAmount: {
+    color: '#111',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  greenPill: {
+    color: '#047857',
+    backgroundColor: '#ecfdf5',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  purplePill: {
+    color: '#7e22ce',
+    backgroundColor: '#faf5ff',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  excessTotal: {
+    backgroundColor: '#fff7ed',
+    borderWidth: 1,
+    borderColor: '#fed7aa',
+    borderRadius: 8,
+    padding: 10,
+  },
+  excessLabel: {
+    color: '#ea580c',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  excessAmount: {
+    color: '#ea580c',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  languageChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  languageChip: {
+    color: '#fff',
+    backgroundColor: '#0B192C',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  languageOption: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  languageOptionActive: {
+    backgroundColor: '#0B192C',
+    borderColor: '#0B192C',
+  },
+  languageOptionText: {
+    color: '#444',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  languageOptionTextActive: {
+    color: '#fff',
   },
 });
