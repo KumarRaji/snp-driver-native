@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   StyleSheet,
   TouchableOpacity,
   Modal,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { getPackages, purchaseSubscription, getActiveSubscription, handleLogoutIfRequired } from '../api/driverApi';
@@ -17,47 +19,55 @@ const PackagesScreen = () => {
   const [selectedPackage, setSelectedPackage] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [activePlan, setActivePlan] = useState<any>(null);
-  const [isFetching, setIsFetching] = useState(false);
+  const [activeSubscriptions, setActiveSubscriptions] = useState<any[]>([]);
+  const [isFetching, setIsFetching] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [alertInfo, setAlertInfo] = useState({ visible: false, title: '', message: '', type: 'info' as const, buttons: [] as any[] });
   const navigation = useNavigation<any>();
 
-  const showAlert = (title: string, message: string, buttons: any[] = [], type: 'info' | 'success' | 'error' | 'warning' = 'info') => setAlertInfo({ visible: true, title, message, buttons, type: type as 'info' });
-  const hideAlert = () => setAlertInfo({ ...alertInfo, visible: false });
+  const showAlert = (title: string, message: string, buttons: any[] = [], type: 'info' | 'success' | 'error' | 'warning' = 'info') =>
+    setAlertInfo({ visible: true, title, message, buttons, type: type as 'info' });
+  const hideAlert = () => setAlertInfo(prev => ({ ...prev, visible: false }));
+
+  const availableCategories = useMemo(() => {
+    const defaults = ['Silver', 'Silver Plus', 'Gold', 'Gold Plus', 'Platinum', 'Diamond'];
+    const pkgCats = packages.map(p => p.category).filter(Boolean);
+    return ['All', ...Array.from(new Set([...defaults, ...pkgCats]))];
+  }, [packages]);
 
   useEffect(() => {
-    fetchPackages();
-    fetchActivePlan();
+    fetchAll();
   }, []);
 
-  const fetchPackages = async () => {
-    if (isFetching) return;
+  const fetchAll = async () => {
     setIsFetching(true);
     try {
-      const data = await getPackages();
-      if (await handleLogoutIfRequired(data, navigation)) return;
-      const normalizedPackages = (data.packages || []).map((pkg: any) => ({
+      const [pkgData, subData] = await Promise.all([getPackages(), getActiveSubscription()]);
+      if (await handleLogoutIfRequired(pkgData, navigation)) return;
+      if (await handleLogoutIfRequired(subData, navigation)) return;
+
+      const normalized = (pkgData?.packages || []).map((pkg: any) => ({
         ...pkg,
-        category:
-          pkg.category ||
-          pkg.plan?.category ||
-          pkg.package?.category ||
-          pkg.type ||
-          '',
+        category: pkg.category || pkg.plan?.category || pkg.type || '',
       }));
-      setPackages(normalizedPackages);
+      setPackages(normalized);
+
+      if (subData?.activeSubscriptions && Array.isArray(subData.activeSubscriptions)) {
+        setActiveSubscriptions(subData.activeSubscriptions);
+      } else if (subData?.plan) {
+        setActiveSubscriptions([subData]);
+      } else {
+        setActiveSubscriptions([]);
+      }
     } finally {
       setIsFetching(false);
     }
   };
 
-  const fetchActivePlan = async () => {
-    try {
-      const data = await getActiveSubscription();
-      if (await handleLogoutIfRequired(data, navigation)) return;
-      setActivePlan(data);
-    } catch {
-    }
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchAll();
+    setRefreshing(false);
   };
 
   const openPaymentModal = (pkg: any) => {
@@ -71,241 +81,228 @@ const PackagesScreen = () => {
   };
 
   const handlePayment = async (method: string) => {
+    if (!selectedPackage) return;
+    setLoading(true);
     try {
-      setLoading(true);
-
-      const res = await purchaseSubscription(
-        selectedPackage.id, // ⚠️ IMPORTANT: Maps to what your backend expects
-        method
-      );
-
+      const res = await purchaseSubscription(selectedPackage.id, method);
       if (await handleLogoutIfRequired(res, navigation)) return;
 
       if (res?.error || res?.success === false) {
-        showAlert('Error', res.error || res.message || 'Payment Failed ❌');
+        showAlert('Error', res.error || res.message || 'Payment Failed ❌', [], 'error');
         return;
       }
 
-      // Refresh active plan (with 1-second delay for backend to sync)
       await new Promise(resolve => setTimeout(resolve, 1000));
-      const updated = await getActiveSubscription();
-      setActivePlan(updated);
+      const subData = await getActiveSubscription();
+      if (subData?.activeSubscriptions && Array.isArray(subData.activeSubscriptions)) {
+        setActiveSubscriptions(subData.activeSubscriptions);
+      } else if (subData?.plan) {
+        setActiveSubscriptions([subData]);
+      }
 
       closeModal();
-
       showAlert('Success', 'Subscription Activated Successfully ✅', [
-        {
-          text: 'OK',
-          onPress: () => {
-            hideAlert();
-            navigation.navigate('REQUESTS');
-          },
-        },
+        { text: 'OK', onPress: () => { hideAlert(); navigation.navigate('REQUESTS'); } },
       ], 'success');
     } catch {
-      showAlert('Error', 'Payment Failed ❌');
+      showAlert('Error', 'Payment Failed ❌', [], 'error');
     } finally {
       setLoading(false);
     }
   };
 
-  const getDaysLeft = () => {
-    if (!activePlan?.endDate) return 0;
+  const getActiveSub = (pkgId: string) =>
+    activeSubscriptions.find(s => s.plan?.id === pkgId && s.status === 'ACTIVE');
 
-    const diff =
-      new Date(activePlan.endDate).getTime() - new Date().getTime();
-
-    return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  const getDaysLeft = (sub: any) => {
+    if (!sub?.endDate) return 0;
+    return Math.max(0, Math.ceil((new Date(sub.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
   };
 
-  const PACKAGE_CATEGORIES = [
-    'All',
-    'Silver',
-    'Gold',
-    'Platinum',
-    'Diamond',
-  ];
-  const filteredPackages = packages.filter((pkg) => {
-    if (selectedCategory === 'All') {
-      return true;
-    }
+  const filteredPackages = packages.filter(pkg =>
+    selectedCategory === 'All' || (pkg.category || '').trim().toLowerCase() === selectedCategory.trim().toLowerCase()
+  );
 
-    const packageCategory = String(pkg.category || '')
-      .trim()
-      .toLowerCase();
-    const selected = selectedCategory.trim().toLowerCase();
-
-    return packageCategory === selected;
-  });
+  if (isFetching) {
+    return <ActivityIndicator style={{ marginTop: 60 }} size="large" />;
+  }
 
   return (
-    <View style={{ flex: 1 }}>
-      
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        
+    <View style={{ flex: 1, backgroundColor: '#F5F5F5' }}>
+      <ScrollView
+        style={styles.container}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>Driver Packages</Text>
           <Text style={styles.subtitle}>
-            Choose a plan to start accepting rides.
+            Subscribe to multiple packages (e.g. Silver + Diamond) to receive all matching customer trips.
           </Text>
         </View>
 
-        {/* Package Categories */}
+        {/* Category Filter */}
         <View style={styles.categoryContainer}>
-          {PACKAGE_CATEGORIES.map((category) => (
+          {availableCategories.map(cat => (
             <TouchableOpacity
-              key={category}
-              style={[
-                styles.categoryButton,
-                selectedCategory === category && styles.categoryButtonActive,
-              ]}
-              onPress={() => setSelectedCategory(category)}
+              key={cat}
+              style={[styles.categoryButton, selectedCategory === cat && styles.categoryButtonActive]}
+              onPress={() => setSelectedCategory(cat)}
             >
-              <Text
-                style={[
-                  styles.categoryText,
-                  selectedCategory === category && styles.categoryTextActive,
-                ]}
-              >
-                {category}
+              <Text style={[styles.categoryText, selectedCategory === cat && styles.categoryTextActive]}>
+                {cat}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
 
-        {/* Packages */}
-        {filteredPackages.map((pkg) => {
-          const daysLeft = getDaysLeft();
-
-          const planId =
-            activePlan?.plan?.id || activePlan?.planId || activePlan?.subscriptionPlanId;
-
-          const isActive =
-            planId === pkg.id &&
-            (activePlan?.status === 'ACTIVE' || activePlan?.status === 'SUCCESS') &&
-            daysLeft > 0;
-
-          const hasActivePlan =
-            (activePlan?.status === 'ACTIVE' || activePlan?.status === 'SUCCESS') &&
-            daysLeft > 0;
-
-          const isDisabled = hasActivePlan && !isActive;
+        {/* Package Cards */}
+        {filteredPackages.map(pkg => {
+          const activeSub = getActiveSub(pkg.id);
+          const daysLeft = getDaysLeft(activeSub);
+          const isActive = Boolean(activeSub && daysLeft > 0);
+          const dutiesLeft = activeSub?.maxDuties > 0
+            ? Math.max(0, activeSub.maxDuties - (activeSub.dutiesCompleted || 0))
+            : null;
 
           return (
-            <View
-              key={pkg.id}
-              style={[
-                styles.card,
-                isActive && styles.activeCard,
-                isDisabled && { opacity: 0.5 },
-              ]}
-            >
-              
-              {/* 🔥 CURRENT PLAN BADGE */}
+            <View key={pkg.id} style={[styles.card, isActive && styles.activeCard]}>
               {isActive && (
-                <View style={styles.currentBadge}>
-                  <Text style={styles.currentBadgeText}>CURRENT PLAN</Text>
+                <View style={styles.activeBadge}>
+                  <View style={styles.activeDot} />
+                  <Text style={styles.activeBadgeText}>ACTIVE SUBSCRIBED</Text>
                 </View>
               )}
 
-            <Text style={styles.packageTitle}>
-              {pkg.category ? `${pkg.category} ` : ''}₹{pkg.price}
-            </Text>
+              {/* Top row: title + type badge */}
+              <View style={styles.cardTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.packageTitle}>
+                    {pkg.category ? `${pkg.category} ` : ''}₹{pkg.price}
+                  </Text>
+                  <Text style={styles.packageName}>
+                    {pkg.name}
+                    <Text style={styles.packageDuration}> · {pkg.duration} days</Text>
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  {pkg.type && (
+                    <View style={[styles.typeBadge, pkg.type === 'LOCAL' ? styles.typeBadgeLocal : pkg.type === 'OUTSTATION' ? styles.typeBadgeOutstation : styles.typeBadgeBoth]}>
+                      <Text style={[styles.typeBadgeText, pkg.type === 'LOCAL' ? { color: '#1d4ed8' } : pkg.type === 'OUTSTATION' ? { color: '#7e22ce' } : { color: '#c2410c' }]}>
+                        {pkg.type === 'BOTH' ? 'LOCAL + OUTSTATION' : pkg.type}
+                      </Text>
+                    </View>
+                  )}
+                  {isActive && (
+                    <>
+                      <View style={styles.daysLeftBadge}>
+                        <Text style={styles.daysLeftText}>{daysLeft} days left</Text>
+                      </View>
+                      {dutiesLeft !== null && (
+                        <Text style={styles.dutiesLeftText}>{dutiesLeft} duties left</Text>
+                      )}
+                    </>
+                  )}
+                </View>
+              </View>
 
-            <Text style={styles.packageName}>
-              {pkg.name}
-              <Text style={styles.packageDuration}>
-                {' · '}{pkg.duration} days
-              </Text>
-            </Text>
+              {/* Description */}
+              {pkg.description ? <Text style={styles.desc}>{pkg.description}</Text> : null}
 
-            <Text style={styles.desc}>
-              {pkg.description || 'Mini 4 hour Rs.400–450, Extra per hour Rs.80–90'}
-            </Text>
+              {/* Min hours pill */}
+              {pkg.minHours > 0 && (
+                <View style={styles.minHoursPill}>
+                  <Text style={styles.minHoursText}>
+                    Min {pkg.minHours}hr{pkg.baseFare > 0 ? ` ₹${pkg.baseFare}` : ''} · ₹{pkg.extraPerHourRate}/extra hr
+                  </Text>
+                </View>
+              )}
 
-            {/* BUTTON */}
-            <Text style={styles.paymentNote}>One time payment • Non-Refundable</Text>
-            <TouchableOpacity
-              style={[
-                styles.button,
-                (isActive || isDisabled) && styles.activeButton,
-              ]}
-              disabled={isActive || isDisabled}
-              onPress={() => openPaymentModal(pkg)}
-            >
-              <Text
-                style={[
-                  styles.buttonText,
-                  (isActive || isDisabled) && styles.activeButtonText,
-                ]}
+              <Text style={styles.paymentNote}>One time payment · Non-Refundable</Text>
+
+              <TouchableOpacity
+                style={[styles.button, isActive && styles.activeButton]}
+                onPress={() => openPaymentModal(pkg)}
               >
-                {isActive ? 'Active' : 'Choose Package & Pay'}
-              </Text>
-            </TouchableOpacity>
-
+                <Text style={[styles.buttonText, isActive && styles.activeButtonText]}>
+                  {isActive ? '✓ Subscribed (Tap to Extend / Renew)' : '+ Choose Package & Pay'}
+                </Text>
+              </TouchableOpacity>
             </View>
           );
         })}
+
+        {filteredPackages.length === 0 && (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>No packages available in this category.</Text>
+          </View>
+        )}
       </ScrollView>
 
-      {/* 🔥 Payment Modal */}
-      <Modal
-        visible={modalVisible}
-        transparent
-        animationType="fade"
-      >
+      {/* Payment Modal - bottom sheet matching web */}
+      <Modal visible={modalVisible} transparent animationType="slide">
         <View style={styles.overlay}>
+          <TouchableOpacity style={styles.overlayDismiss} onPress={closeModal} />
           <View style={styles.modal}>
-
-            <Text style={styles.modalTitle}>Select Payment Method</Text>
-
-            {selectedPackage && (
-              <>
-                <Text style={styles.modalPackageTitle}>
-                  {selectedPackage.category ? `${selectedPackage.category} ` : ''}₹{selectedPackage.price}
-                </Text>
-                <Text style={styles.modalSub}>
-                  {selectedPackage.name}
-                  <Text style={styles.modalDuration}>
-                    {' · '}{selectedPackage.duration} days
+            {/* Dark header */}
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalHeaderLabel}>Subscribe Package</Text>
+              {selectedPackage && (
+                <>
+                  <Text style={styles.modalPackageName}>{selectedPackage.name}</Text>
+                  <Text style={styles.modalPrice}>₹{selectedPackage.price}</Text>
+                  <Text style={styles.modalMeta}>
+                    {selectedPackage.duration} days · {selectedPackage.category}
                   </Text>
-                </Text>
-                <Text style={styles.modalHint}>
-                  Choose how you want to pay
-                </Text>
-              </>
-            )}
+                  {selectedPackage.minHours > 0 && (
+                    <Text style={styles.modalMinHours}>
+                      Min {selectedPackage.minHours}hr{selectedPackage.baseFare > 0 ? ` ₹${selectedPackage.baseFare}` : ''} · ₹{selectedPackage.extraPerHourRate}/extra hr
+                    </Text>
+                  )}
+                </>
+              )}
+            </View>
 
-            {/* Cash */}
-            <TouchableOpacity
-              style={[styles.payButton, styles.cashButton]}
-              onPress={() => handlePayment('CASH')}
-              disabled={loading}
-            >
-              <View style={styles.payButtonContent}>
-                <Text style={styles.paymentIcon}>💵</Text>
-                <Text style={styles.payText}>{loading ? 'Processing...' : 'Cash'}</Text>
+            <View style={styles.modalBody}>
+              {/* Payment Option */}
+              <Text style={styles.modalSectionLabel}>Payment Option</Text>
+              <View style={styles.payFullBtn}>
+                <Text style={styles.payFullBtnText}>Pay Full</Text>
               </View>
-            </TouchableOpacity>
+              <Text style={styles.payLaterNote}>
+                Pay Later is available only after admin approval. Contact the admin to enable it.
+              </Text>
 
-            {/* UPI */}
-            <TouchableOpacity
-              style={[styles.payButton, styles.upiButton]}
-              onPress={() => handlePayment('UPI')}
-              disabled={loading}
-            >
-              <View style={styles.payButtonContent}>
-                <Text style={styles.paymentIcon}>💬</Text>
-                <Text style={styles.payText}>{loading ? 'Processing...' : 'UPI'}</Text>
-              </View>
-            </TouchableOpacity>
+              {/* Pay Via */}
+              <Text style={[styles.modalSectionLabel, { marginTop: 14 }]}>Pay Via</Text>
 
-            {/* Cancel */}
-            <TouchableOpacity onPress={closeModal}>
-              <Text style={styles.cancel}>Cancel</Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.payButton, styles.razorpayButton]}
+                onPress={() => {
+                  showAlert(
+                    'Coming Soon',
+                    'Online payment via Razorpay will be available soon. Please use Cash for now.',
+                    [{ text: 'OK', onPress: hideAlert }],
+                    'info'
+                  );
+                }}
+              >
+                <Text style={styles.payText}>Pay Online (Razorpay)</Text>
+              </TouchableOpacity>
 
+              <TouchableOpacity
+                style={[styles.payButton, styles.cashButton]}
+                onPress={() => handlePayment('CASH')}
+                disabled={loading}
+              >
+                <Text style={styles.payText}>{loading ? 'Processing...' : 'CASH'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity onPress={closeModal} style={{ marginTop: 2, paddingVertical: 10 }}>
+                <Text style={styles.cancel}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -317,7 +314,6 @@ const PackagesScreen = () => {
         type={alertInfo.type}
         buttons={alertInfo.buttons}
       />
-
     </View>
   );
 };
@@ -325,231 +321,78 @@ const PackagesScreen = () => {
 export default PackagesScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F5F5',
-    paddingHorizontal: 15,
-  },
+  container: { flex: 1, paddingHorizontal: 15 },
 
-  header: {
-    marginTop: 10,
-    marginBottom: 15,
-    alignItems: 'center',
-  },
+  header: { marginTop: 10, marginBottom: 15, alignItems: 'center' },
+  title: { fontSize: 22, fontWeight: 'bold' },
+  subtitle: { fontSize: 13, color: '#666', marginTop: 5, textAlign: 'center' },
 
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-  },
+  categoryContainer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginBottom: 18 },
+  categoryButton: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e5e5' },
+  categoryButtonActive: { backgroundColor: '#0B192C', borderColor: '#0B192C' },
+  categoryText: { fontSize: 13, fontWeight: '600', color: '#666' },
+  categoryTextActive: { color: '#fff', fontWeight: '700' },
 
-  subtitle: {
-    fontSize: 14,
-    color: '#666',
-    marginTop: 5,
-  },
+  card: { backgroundColor: '#fff', padding: 18, marginBottom: 20, borderRadius: 16, elevation: 3, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, borderWidth: 2, borderColor: 'transparent' },
+  activeCard: { borderColor: '#10b981', backgroundColor: '#f0fdf4' },
 
-  categoryContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 18,
-  },
+  activeBadge: { flexDirection: 'row', alignItems: 'center', position: 'absolute', top: -12, left: 14, backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, gap: 5 },
+  activeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
+  activeBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
 
-  categoryButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#e5e5e5',
-  },
+  cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 },
 
-  categoryButtonActive: {
-    backgroundColor: '#000',
-    borderColor: '#000',
-  },
+  packageTitle: { fontSize: 16, fontWeight: '700', color: '#111' },
+  packageName: { fontSize: 13, color: '#666', marginTop: 3 },
+  packageDuration: { color: '#999', fontWeight: '400' },
 
-  categoryText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#666',
-  },
+  typeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 },
+  typeBadgeLocal: { backgroundColor: '#dbeafe' },
+  typeBadgeOutstation: { backgroundColor: '#f3e8ff' },
+  typeBadgeBoth: { backgroundColor: '#ffedd5' },
+  typeBadgeText: { fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
 
-  categoryTextActive: {
-    color: '#fff',
-    fontWeight: '700',
-  },
+  daysLeftBadge: { backgroundColor: '#d1fae5', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginTop: 4 },
+  daysLeftText: { fontSize: 11, fontWeight: '700', color: '#065f46' },
+  dutiesLeftText: { fontSize: 10, fontWeight: '600', color: '#6b7280', marginTop: 2 },
 
-  card: {
-    backgroundColor: '#fff',
-    padding: 18,
-    marginBottom: 20,
-    borderRadius: 16,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-  },
+  desc: { fontSize: 13, color: '#777', marginTop: 4, marginBottom: 8 },
 
-  activeCard: {
-    borderWidth: 2,
-    borderColor: '#000',
-  },
+  minHoursPill: { alignSelf: 'flex-start', backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, marginBottom: 8 },
+  minHoursText: { fontSize: 11, fontWeight: '800', color: '#1d4ed8' },
 
-  packageTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#111',
-  },
+  paymentNote: { fontSize: 11, fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 8 },
 
-  packageName: {
-    fontSize: 13,
-    color: '#666',
-    marginTop: 4,
-  },
+  button: { backgroundColor: '#0B192C', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 4 },
+  activeButton: { backgroundColor: 'rgba(16,185,129,0.1)', borderWidth: 1, borderColor: 'rgba(16,185,129,0.3)' },
+  buttonText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  activeButtonText: { color: '#065f46' },
 
-  packageDuration: {
-    color: '#999',
-    fontWeight: '400',
-  },
+  emptyState: { alignItems: 'center', paddingVertical: 40 },
+  emptyText: { color: '#9ca3af', fontSize: 14 },
 
-  desc: {
-    fontSize: 13,
-    color: '#777',
-    marginTop: 8,
-    marginBottom: 12,
-  },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center' },
+  overlayDismiss: { ...StyleSheet.absoluteFillObject },
+  modal: { backgroundColor: '#fff', borderRadius: 20, overflow: 'hidden', width: '85%' },
 
-  paymentNote: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#888',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
+  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
+  payFullBtn: { backgroundColor: '#0B192C', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginBottom: 8 },
+  payFullBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  payLaterNote: { fontSize: 11, color: '#6b7280', fontWeight: '500', marginBottom: 4, lineHeight: 16 },
 
-  button: {
-    backgroundColor: '#000',
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 10,
-  },
+  modalHeader: { backgroundColor: '#0B192C', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 18 },
+  modalHeaderLabel: { fontSize: 12, fontWeight: '700', color: '#9ca3af', marginBottom: 4 },
+  modalPackageName: { fontSize: 18, fontWeight: '800', color: '#fff' },
+  modalPrice: { fontSize: 26, fontWeight: '900', color: '#fff', marginTop: 2 },
+  modalMeta: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
+  modalMinHours: { fontSize: 12, color: '#93c5fd', fontWeight: '600', marginTop: 4 },
 
-  currentBadge: {
-    position: 'absolute',
-    top: -12,
-    left: '50%',
-    transform: [{ translateX: -60 }],
-    backgroundColor: '#000',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 20,
-    zIndex: 10,
-  },
+  modalBody: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 },
 
-  currentBadgeText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
+  payButton: { width: '100%', paddingVertical: 15, borderRadius: 14, alignItems: 'center', marginBottom: 10 },
+  cashButton: { backgroundColor: '#22c55e' },
+  razorpayButton: { backgroundColor: '#3b82f6' },
+  payText: { color: '#fff', fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
 
-  activeButton: {
-    backgroundColor: '#e5e5e5',
-  },
-
-  buttonText: {
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: 15,
-  },
-
-  activeButtonText: {
-    color: '#888',
-  },
-
-  /* 🔥 Modal Styles */
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-
-  modal: {
-    backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 22,
-  },
-
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 12,
-  },
-
-  modalPackageTitle: {
-    fontSize: 16,
-    fontWeight: '400',
-    color: '#333',
-    marginBottom: 4,
-  },
-
-  modalSub: {
-    fontSize: 15,
-    color: '#555',
-    marginBottom: 6,
-  },
-
-  modalDuration: {
-    color: '#999',
-  },
-
-  modalHint: {
-    fontSize: 13,
-    color: '#777',
-    marginBottom: 18,
-  },
-
-  payButton: {
-    width: '100%',
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-
-  cashButton: {
-    backgroundColor: '#22c55e',
-  },
-
-  upiButton: {
-    backgroundColor: '#3b82f6',
-  },
-
-  payButtonContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  paymentIcon: {
-    fontSize: 22,
-    marginRight: 10,
-  },
-
-  payText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-
-  cancel: {
-    textAlign: 'center',
-    marginTop: 10,
-    color: '#666',
-  },
+  cancel: { textAlign: 'center', marginTop: 4, color: '#6b7280', fontSize: 14, fontWeight: '500' },
 });
