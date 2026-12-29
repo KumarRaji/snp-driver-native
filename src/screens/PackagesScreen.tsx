@@ -8,10 +8,12 @@ import {
   Modal,
   RefreshControl,
   ActivityIndicator,
+  TextInput,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { getPackages, purchaseSubscription, getActiveSubscription, handleLogoutIfRequired } from '../api/driverApi';
+import { getPackages, purchaseSubscription, getActiveSubscription, getProfile, payRemainingSubscription, handleLogoutIfRequired } from '../api/driverApi';
 import CustomAlert from '../components/CustomAlert';
+import { openRazorpayCheckout } from '../utils/razorpay';
 
 const PackagesScreen = () => {
   const [packages, setPackages] = useState<any[]>([]);
@@ -22,6 +24,12 @@ const PackagesScreen = () => {
   const [activeSubscriptions, setActiveSubscriptions] = useState<any[]>([]);
   const [isFetching, setIsFetching] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<'FULL' | 'PARTIAL'>('FULL');
+  const [partialAmount, setPartialAmount] = useState('');
+  const [payLaterAllowed, setPayLaterAllowed] = useState(false);
+  const [payRemainingTarget, setPayRemainingTarget] = useState<any>(null);
+  const [payRemainingAmount, setPayRemainingAmount] = useState('');
+  const [payRemainingVisible, setPayRemainingVisible] = useState(false);
   const [alertInfo, setAlertInfo] = useState({ visible: false, title: '', message: '', type: 'info' as const, buttons: [] as any[] });
   const navigation = useNavigation<any>();
 
@@ -42,15 +50,17 @@ const PackagesScreen = () => {
   const fetchAll = async () => {
     setIsFetching(true);
     try {
-      const [pkgData, subData] = await Promise.all([getPackages(), getActiveSubscription()]);
+      const [pkgData, subData, profileData] = await Promise.all([getPackages(), getActiveSubscription(), getProfile()]);
       if (await handleLogoutIfRequired(pkgData, navigation)) return;
       if (await handleLogoutIfRequired(subData, navigation)) return;
+      if (await handleLogoutIfRequired(profileData, navigation)) return;
 
       const normalized = (pkgData?.packages || []).map((pkg: any) => ({
         ...pkg,
         category: pkg.category || pkg.plan?.category || pkg.type || '',
       }));
       setPackages(normalized);
+      setPayLaterAllowed(Boolean((profileData?.user || profileData)?.payLaterAllowed));
 
       if (subData?.activeSubscriptions && Array.isArray(subData.activeSubscriptions)) {
         setActiveSubscriptions(subData.activeSubscriptions);
@@ -72,43 +82,106 @@ const PackagesScreen = () => {
 
   const openPaymentModal = (pkg: any) => {
     setSelectedPackage(pkg);
+    setPaymentMode('FULL');
+    setPartialAmount('');
     setModalVisible(true);
   };
 
   const closeModal = () => {
     setModalVisible(false);
     setSelectedPackage(null);
+    setPaymentMode('FULL');
+    setPartialAmount('');
   };
 
   const handlePayment = async (method: string) => {
     if (!selectedPackage) return;
-    setLoading(true);
-    try {
-      const res = await purchaseSubscription(selectedPackage.id, method);
-      if (await handleLogoutIfRequired(res, navigation)) return;
-
-      if (res?.error || res?.success === false) {
-        showAlert('Error', res.error || res.message || 'Payment Failed ❌', [], 'error');
-        return;
-      }
-
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      const subData = await getActiveSubscription();
-      if (subData?.activeSubscriptions && Array.isArray(subData.activeSubscriptions)) {
-        setActiveSubscriptions(subData.activeSubscriptions);
-      } else if (subData?.plan) {
-        setActiveSubscriptions([subData]);
-      }
-
-      closeModal();
-      showAlert('Success', 'Subscription Activated Successfully ✅', [
-        { text: 'OK', onPress: () => { hideAlert(); navigation.navigate('REQUESTS'); } },
-      ], 'success');
-    } catch {
-      showAlert('Error', 'Payment Failed ❌', [], 'error');
-    } finally {
-      setLoading(false);
+    const isPartial = paymentMode === 'PARTIAL';
+    const paidAmount = isPartial ? parseFloat(partialAmount) : selectedPackage.price;
+    if (isPartial && !payLaterAllowed) {
+      showAlert('Pay Later Not Approved', 'Pay Later is available only after admin approval.', [], 'warning');
+      return;
     }
+    if (isPartial && (!Number.isFinite(paidAmount) || paidAmount <= 0 || paidAmount >= selectedPackage.price)) {
+      showAlert('Invalid Amount', `Enter an amount between ₹1 and ₹${selectedPackage.price - 1}.`, [], 'warning');
+      return;
+    }
+
+    const completePurchase = async (transactionId?: string) => {
+      setLoading(true);
+      try {
+        const res = await purchaseSubscription(selectedPackage.id, method, paidAmount, transactionId);
+        if (await handleLogoutIfRequired(res, navigation)) return;
+        if (res?.error || res?.success === false) {
+          showAlert('Error', res.error || res.message || 'Payment Failed', [], 'error');
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await fetchAll();
+        closeModal();
+        showAlert('Success', 'Subscription Activated Successfully', [
+          { text: 'OK', onPress: () => { hideAlert(); navigation.navigate('REQUESTS'); } },
+        ], 'success');
+      } catch {
+        showAlert('Error', 'Payment Failed', [], 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    if (method === 'RAZORPAY') {
+      await openRazorpayCheckout({
+        amount: paidAmount,
+        purpose: 'DRIVER_PACKAGE',
+        referenceId: selectedPackage.id,
+        description: `Package: ${selectedPackage.name}`,
+        onSuccess: async ({ paymentId }) => completePurchase(paymentId),
+        onError: message => showAlert('Payment Failed', message, [], 'error'),
+      });
+      return;
+    }
+
+    await completePurchase();
+  };
+
+  const handlePayRemaining = async (method: string) => {
+    if (!payRemainingTarget) return;
+    const amount = parseFloat(payRemainingAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > payRemainingTarget.remainingAmount) {
+      showAlert('Invalid Amount', `Enter an amount between ₹1 and ₹${payRemainingTarget.remainingAmount}.`, [], 'warning');
+      return;
+    }
+
+    const completePayment = async (transactionId?: string) => {
+      setLoading(true);
+      try {
+        const res = await payRemainingSubscription(payRemainingTarget.id, amount, method, transactionId);
+        if (await handleLogoutIfRequired(res, navigation)) return;
+        if (res?.error || res?.success === false) throw new Error(res.error || res.message);
+        setPayRemainingVisible(false);
+        setPayRemainingTarget(null);
+        setPayRemainingAmount('');
+        await fetchAll();
+        showAlert('Success', 'Remaining amount paid successfully.', [], 'success');
+      } catch (error: any) {
+        showAlert('Error', error?.message || 'Payment failed.', [], 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    if (method === 'RAZORPAY') {
+      await openRazorpayCheckout({
+        amount,
+        purpose: 'DRIVER_PACKAGE_REMAINING',
+        referenceId: payRemainingTarget.id,
+        description: `Remaining Due: ${payRemainingTarget.plan?.name || 'Driver Package'}`,
+        onSuccess: async ({ paymentId }) => completePayment(paymentId),
+        onError: message => showAlert('Payment Failed', message, [], 'error'),
+      });
+      return;
+    }
+    await completePayment();
   };
 
   const getActiveSub = (pkgId: string) =>
@@ -267,26 +340,52 @@ const PackagesScreen = () => {
             <View style={styles.modalBody}>
               {/* Payment Option */}
               <Text style={styles.modalSectionLabel}>Payment Option</Text>
-              <View style={styles.payFullBtn}>
-                <Text style={styles.payFullBtnText}>Pay Full</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  style={[styles.payFullBtn, paymentMode === 'FULL' && { backgroundColor: '#0B192C' }]}
+                  onPress={() => setPaymentMode('FULL')}
+                >
+                  <Text style={[styles.payFullBtnText, paymentMode === 'FULL' && { color: '#fff' }]}>Pay Full</Text>
+                </TouchableOpacity>
+                {payLaterAllowed && (
+                  <TouchableOpacity
+                    style={[styles.payFullBtn, paymentMode === 'PARTIAL' && { backgroundColor: '#ea580c', borderColor: '#ea580c' }]}
+                    onPress={() => setPaymentMode('PARTIAL')}
+                  >
+                    <Text style={[styles.payFullBtnText, paymentMode === 'PARTIAL' && { color: '#fff' }]}>Pay Later</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-              <Text style={styles.payLaterNote}>
-                Pay Later is available only after admin approval. Contact the admin to enable it.
-              </Text>
+              {!payLaterAllowed && (
+                <Text style={styles.payLaterNote}>
+                  Pay Later is available only after admin approval. Contact the admin to enable it.
+                </Text>
+              )}
+              {paymentMode === 'PARTIAL' && selectedPackage && (
+                <View style={styles.partialBox}>
+                  <Text style={styles.partialWarning}>Pay part now — remaining due within 5 days.</Text>
+                  <TextInput
+                    style={styles.partialInput}
+                    keyboardType="numeric"
+                    value={partialAmount}
+                    onChangeText={setPartialAmount}
+                    placeholder={`Enter amount (max ₹${selectedPackage.price - 1})`}
+                  />
+                  {partialAmount && Number(partialAmount) > 0 && Number(partialAmount) < selectedPackage.price && (
+                    <Text style={styles.remainingText}>
+                      Remaining ₹{(selectedPackage.price - Number(partialAmount)).toFixed(0)} due in 5 days
+                    </Text>
+                  )}
+                </View>
+              )}
 
               {/* Pay Via */}
               <Text style={[styles.modalSectionLabel, { marginTop: 14 }]}>Pay Via</Text>
 
               <TouchableOpacity
                 style={[styles.payButton, styles.razorpayButton]}
-                onPress={() => {
-                  showAlert(
-                    'Coming Soon',
-                    'Online payment via Razorpay will be available soon. Please use Cash for now.',
-                    [{ text: 'OK', onPress: hideAlert }],
-                    'info'
-                  );
-                }}
+                onPress={() => handlePayment('RAZORPAY')}
+                disabled={loading}
               >
                 <Text style={styles.payText}>Pay Online (Razorpay)</Text>
               </TouchableOpacity>
@@ -300,6 +399,71 @@ const PackagesScreen = () => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={closeModal} style={{ marginTop: 2, paddingVertical: 10 }}>
+                <Text style={styles.cancel}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {activeSubscriptions.some(sub => sub.paymentStatus === 'PARTIAL' && Number(sub.remainingAmount || 0) > 0) && (
+        <View style={styles.pendingCard}>
+          <Text style={styles.pendingTitle}>Pending Package Payments</Text>
+          {activeSubscriptions
+            .filter(sub => sub.paymentStatus === 'PARTIAL' && Number(sub.remainingAmount || 0) > 0)
+            .map(sub => (
+              <View key={sub.id} style={styles.pendingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pendingName}>{sub.plan?.name || 'Driver Package'}</Text>
+                  <Text style={styles.pendingDue}>Remaining ₹{Number(sub.remainingAmount).toLocaleString('en-IN')}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.payRemainingButton}
+                  onPress={() => {
+                    setPayRemainingTarget(sub);
+                    setPayRemainingAmount('');
+                    setPayRemainingVisible(true);
+                  }}
+                >
+                  <Text style={styles.payRemainingText}>Pay Remaining</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+        </View>
+      )}
+
+      <Modal visible={payRemainingVisible} transparent animationType="slide">
+        <View style={styles.overlay}>
+          <TouchableOpacity style={styles.overlayDismiss} onPress={() => setPayRemainingVisible(false)} />
+          <View style={styles.modal}>
+            <View style={[styles.modalHeader, { backgroundColor: '#ea580c' }]}>
+              <Text style={styles.modalHeaderLabel}>Pay Remaining Amount</Text>
+              <Text style={styles.modalPackageName}>{payRemainingTarget?.plan?.name || 'Driver Package'}</Text>
+              <Text style={styles.modalPrice}>₹{payRemainingTarget?.remainingAmount || 0}</Text>
+            </View>
+            <View style={styles.modalBody}>
+              <TextInput
+                style={styles.partialInput}
+                keyboardType="numeric"
+                value={payRemainingAmount}
+                onChangeText={setPayRemainingAmount}
+                placeholder={`Max ₹${payRemainingTarget?.remainingAmount || 0}`}
+              />
+              <TouchableOpacity
+                style={[styles.payButton, styles.razorpayButton]}
+                onPress={() => handlePayRemaining('RAZORPAY')}
+                disabled={loading}
+              >
+                <Text style={styles.payText}>Pay Online (Razorpay)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.payButton, styles.cashButton]}
+                onPress={() => handlePayRemaining('CASH')}
+                disabled={loading}
+              >
+                <Text style={styles.payText}>{loading ? 'Processing...' : 'CASH'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setPayRemainingVisible(false)} style={{ paddingVertical: 10 }}>
                 <Text style={styles.cancel}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -376,9 +540,20 @@ const styles = StyleSheet.create({
   modal: { backgroundColor: '#fff', borderRadius: 20, overflow: 'hidden', width: '85%' },
 
   modalSectionLabel: { fontSize: 11, fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
-  payFullBtn: { backgroundColor: '#0B192C', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginBottom: 8 },
-  payFullBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  payFullBtn: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: '#d1d5db', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginBottom: 8 },
+  payFullBtnText: { color: '#374151', fontWeight: '700', fontSize: 14 },
   payLaterNote: { fontSize: 11, color: '#6b7280', fontWeight: '500', marginBottom: 4, lineHeight: 16 },
+  partialBox: { backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa', borderRadius: 12, padding: 12, marginTop: 8 },
+  partialWarning: { color: '#c2410c', fontSize: 11, fontWeight: '700', marginBottom: 8 },
+  partialInput: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, color: '#111827', fontWeight: '700' },
+  remainingText: { color: '#ea580c', fontSize: 11, fontWeight: '700', marginTop: 8 },
+  pendingCard: { marginHorizontal: 15, marginBottom: 15, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa', borderRadius: 14, padding: 14 },
+  pendingTitle: { color: '#9a3412', fontSize: 13, fontWeight: '900', textTransform: 'uppercase', marginBottom: 10 },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: '#fed7aa', paddingTop: 10, marginTop: 10 },
+  pendingName: { color: '#111827', fontSize: 13, fontWeight: '800' },
+  pendingDue: { color: '#c2410c', fontSize: 12, fontWeight: '700', marginTop: 3 },
+  payRemainingButton: { backgroundColor: '#ea580c', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
+  payRemainingText: { color: '#fff', fontSize: 11, fontWeight: '800' },
 
   modalHeader: { backgroundColor: '#0B192C', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 18 },
   modalHeaderLabel: { fontSize: 12, fontWeight: '700', color: '#9ca3af', marginBottom: 4 },

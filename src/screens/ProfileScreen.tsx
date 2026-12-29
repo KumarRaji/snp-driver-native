@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { getProfile, getActiveSubscription, getPackageBills, handleLogoutIfRequired, getTrips, deleteAccount } from '../api/driverApi';
 import CustomAlert from '../components/CustomAlert';
+import PackageBillModal from '../components/PackageBillModal';
 import { SUPPORTED_LANGUAGES, useLanguage } from '../context/LanguageContext';
 
 const BASE_URL = 'https://api.makecallsnp.com/api';
@@ -30,6 +31,7 @@ const ProfileScreen = () => {
   const [packageBills, setPackageBills] = useState<any[]>([]);
   const [trips, setTrips] = useState<any[]>([]);
   const [selectedLanguage, setSelectedLanguage] = useState('English');
+  const [selectedBill, setSelectedBill] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [alertInfo, setAlertInfo] = useState({ visible: false, title: '', message: '', type: 'info' as const, buttons: [] as any[] });
@@ -442,7 +444,7 @@ const ProfileScreen = () => {
           {packageBills.length === 0 ? (
             <Text style={styles.emptyText}>No package bills</Text>
           ) : packageBills.map((bill) => (
-            <View key={bill.id} style={styles.optionRow}>
+            <TouchableOpacity key={bill.id} style={styles.optionRow} onPress={() => setSelectedBill(bill)}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.optionTitle}>{bill.plan?.name || 'Driver Package'}</Text>
                 <Text style={styles.optionSubtext}>
@@ -452,9 +454,16 @@ const ProfileScreen = () => {
               <Text style={styles.optionAmount}>
                 ₹{Number(bill.paidAmount ?? bill.amount ?? 0).toLocaleString('en-IN')}
               </Text>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
+
+        <PackageBillModal
+          bill={selectedBill}
+          driverName={profile?.name}
+          driverPhone={profile?.phone}
+          onClose={() => setSelectedBill(null)}
+        />
 
         {/* EXCESS AMOUNT HISTORY */}
         <View style={styles.card}>

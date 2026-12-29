@@ -12,7 +12,7 @@ import {
   Linking,
   RefreshControl,
 } from 'react-native';
-import { getTrips, handleLogoutIfRequired, completeTripAPI, sendStartOTP, startTripAPI, requestCancelAPI } from '../api/driverApi';
+import { getTrips, handleLogoutIfRequired, completeTripAPI, sendEndOTP, sendStartOTP, startTripAPI, requestCancelAPI } from '../api/driverApi';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -56,6 +56,9 @@ const HomeScreen = () => {
 
   const [otp, setOtp] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
+  const [endOtpSent, setEndOtpSent] = useState(false);
+  const [endOtp, setEndOtp] = useState('');
+  const [endOtpLoading, setEndOtpLoading] = useState(false);
 
   // Custom Alert
   const [alertInfo, setAlertInfo] = useState({ visible: false, title: '', message: '', type: 'info' as const });
@@ -133,16 +136,23 @@ const HomeScreen = () => {
 
   const completeTrip = async () => {
     if (!selectedTrip) return;
+    if (endOtp.length !== 6) {
+      showAlert('OTP Required', 'Enter the 6-digit OTP sent to the rider.', 'error');
+      return;
+    }
     try {
       setLoadingId(selectedTrip.id);
       const finalAmount = calculateFinalAmount(selectedTrip);
       const data = await completeTripAPI(selectedTrip.id, {
         finalAmount,
+        otp: endOtp,
       });
       if (await handleLogoutIfRequired(data, navigation)) return;
       if (data?.success) {
         setCompleteModal(false);
         setSelectedTrip(null);
+        setEndOtpSent(false);
+        setEndOtp('');
         fetchTrips();
         showAlert('Success', 'Trip completed successfully!', 'success');
       } else {
@@ -152,6 +162,25 @@ const HomeScreen = () => {
       showAlert('Error', 'Network error occurred', 'error');
     } finally {
       setLoadingId(null);
+    }
+  };
+
+  const handleSendEndOTP = async () => {
+    if (!selectedTrip) return;
+    try {
+      setEndOtpLoading(true);
+      const data = await sendEndOTP(selectedTrip.id);
+      if (await handleLogoutIfRequired(data, navigation)) return;
+      if (data?.success) {
+        setEndOtpSent(true);
+        showAlert('OTP Sent', 'A 6-digit OTP was sent to the rider.', 'success');
+      } else {
+        showAlert('Error', data?.error || data?.message || 'Failed to send OTP', 'error');
+      }
+    } catch {
+      showAlert('Error', 'Network error occurred', 'error');
+    } finally {
+      setEndOtpLoading(false);
     }
   };
 
@@ -474,7 +503,12 @@ const HomeScreen = () => {
                 ) : (
                   <TouchableOpacity
                     style={styles.completeButton}
-                    onPress={() => { setSelectedTrip(trip); setCompleteModal(true); }}
+                    onPress={() => {
+                      setSelectedTrip(trip);
+                      setEndOtpSent(false);
+                      setEndOtp('');
+                      setCompleteModal(true);
+                    }}
                     disabled={loadingId === trip.id}
                   >
                     {loadingId === trip.id
@@ -538,15 +572,46 @@ const HomeScreen = () => {
             )}
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { setCompleteModal(false); setSelectedTrip(null); }}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { setCompleteModal(false); setSelectedTrip(null); setEndOtpSent(false); setEndOtp(''); }}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.modalConfirmBtn} onPress={completeTrip} disabled={loadingId === selectedTrip?.id}>
-                {loadingId === selectedTrip?.id
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.modalConfirmText}>Complete</Text>}
-              </TouchableOpacity>
+              {endOtpSent ? (
+                <TouchableOpacity
+                  style={[styles.modalConfirmBtn, endOtp.length !== 6 && { backgroundColor: '#9ca3af' }]}
+                  onPress={completeTrip}
+                  disabled={loadingId === selectedTrip?.id || endOtp.length !== 6}
+                >
+                  {loadingId === selectedTrip?.id
+                    ? <ActivityIndicator color="#fff" size="small" />
+                    : <Text style={styles.modalConfirmText}>Verify & Complete</Text>}
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity style={styles.modalConfirmBtn} onPress={handleSendEndOTP} disabled={endOtpLoading}>
+                  {endOtpLoading
+                    ? <ActivityIndicator color="#fff" size="small" />
+                    : <Text style={styles.modalConfirmText}>Send OTP</Text>}
+                </TouchableOpacity>
+              )}
             </View>
+            {endOtpSent && (
+              <View style={{ marginTop: 12 }}>
+                <Text style={styles.modalLabel}>ENTER 6-DIGIT OTP</Text>
+                <TextInput
+                  style={styles.otpInput}
+                  placeholder="0 0 0 0 0 0"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={endOtp}
+                  onChangeText={text => setEndOtp(text.replace(/[^0-9]/g, '').slice(0, 6))}
+                  textAlign="center"
+                />
+                <TouchableOpacity onPress={handleSendEndOTP} disabled={endOtpLoading}>
+                  <Text style={{ color: '#2563eb', textAlign: 'center', fontWeight: '700', marginTop: 8 }}>
+                    {endOtpLoading ? 'Sending...' : 'Resend OTP'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>

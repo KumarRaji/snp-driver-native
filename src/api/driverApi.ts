@@ -213,10 +213,26 @@ export const claimFreeListingRide = (
   });
 
 //purchage subscription
-export const purchaseSubscription = (planId: string, paymentMethod: string) =>
+export const purchaseSubscription = (
+  planId: string,
+  paymentMethod: string,
+  paidAmount?: number,
+  transactionId?: string
+) =>
   apiCall(`${BASE_URL}/subscriptions/purchase`, {
     method: 'POST',
-    body: JSON.stringify({ planId, paymentMethod }),
+    body: JSON.stringify({ planId, paymentMethod, ...(paidAmount !== undefined && { paidAmount }), ...(transactionId && { transactionId }) }),
+  });
+
+export const payRemainingSubscription = (
+  id: string,
+  paidAmount: number,
+  paymentMethod: string,
+  transactionId?: string
+) =>
+  apiCall(`${BASE_URL}/subscriptions/pay-remaining/${id}`, {
+    method: 'POST',
+    body: JSON.stringify({ paidAmount, paymentMethod, ...(transactionId && { transactionId }) }),
   });
 
 export const getActiveSubscription = () => apiCall(`${BASE_URL}/subscriptions/driver`);
@@ -239,6 +255,10 @@ export const completeTripAPI = (id: string, body: any) =>
     method: 'POST',
     body: JSON.stringify(body),
   });
+
+// 🔐 Send End Trip OTP
+export const sendEndOTP = (id: string) =>
+  apiCall(`${BASE_URL}/trips/${id}/send-end-otp`, { method: 'POST' });
 
 // 🚀 Send Start OTP
 export const sendStartOTP = (id: string) =>
